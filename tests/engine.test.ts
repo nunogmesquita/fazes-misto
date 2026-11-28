@@ -148,3 +148,25 @@ describe('names', () => {
     expect(shortName('ANA CATARINA DA SILVA')).toBe('Ana Silva');
   });
 });
+
+describe('weekend and holiday preference', () => {
+  const me = idx('NOÉMIA VALENTE');
+  const rest = (d: number) => real.days[d - 1].kind !== 'weekday';
+
+  it('dropping a Saturday shift lists weekend/holiday exchanges before weekdays, in every tab', () => {
+    const unit = ctx.people[me].units.find((u) => real.days[u.day - 1].kind === 'sat')!;
+    const r = search(ctx, { kind: 'largar', me, unit }, { budgetMs: 1500 });
+    for (const list of [r.direta, r.indireta, r.hardcore]) {
+      const flags = list.filter((p) => p.kind !== 'favor').map((p) => rest(p.moves.find((m) => m.to === me)!.unit.day) && p.moves.find((m) => m.to === me)!.unit.day !== unit.day);
+      const firstWeekday = flags.indexOf(false);
+      if (firstWeekday >= 0) expect(flags.slice(firstWeekday)).not.toContain(true);
+    }
+    expect(r.direta[0].similar).toBe(true);
+  });
+
+  it('weekday requests are not affected', () => {
+    const unit = ctx.people[me].units.find((u) => u.family === 'M' && u.day === 17)!;
+    const r = search(ctx, { kind: 'largar', me, unit }, { budgetMs: 200 });
+    expect(r.direta.every((p) => p.similar === null)).toBe(true);
+  });
+});

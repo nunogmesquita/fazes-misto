@@ -4,6 +4,17 @@ import { familiesWorked, M_CODES, T_CODES } from '../engine/model';
 import { initials, prettyName } from '../engine/text';
 import { Back, Lock, Logo, Search, Upload as UploadIcon } from './icons';
 
+export const COFFEE_URL = 'https://ko-fi.com/nunogilmesquita';
+
+export function Coffee() {
+  return (
+    <a class="coffee" href={COFFEE_URL} target="_blank" rel="noopener noreferrer">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z" /><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17" /><path d="M8 3v3M12 3v3" /></svg>
+      Paga-me um café
+    </a>
+  );
+}
+
 export function Brand() {
   return <div class="brand"><Logo />Fazes misto?</div>;
 }
@@ -40,7 +51,10 @@ export function UploadScreen({ onFile, error }: { onFile: (f: File) => void; err
         </label>
         {error && <p class="error" role="alert">{error}</p>}
       </div>
-      <p class="privacy"><Lock />A escala fica só neste aparelho.</p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: 'auto' }}>
+        <p class="privacy" style={{ marginTop: 0 }}><Lock />A escala fica só neste aparelho.</p>
+        <Coffee />
+      </div>
     </main>
   );
 }
@@ -86,7 +100,10 @@ export function NameScreen({ schedule, onPick, onBack }: { schedule: Schedule; o
         ))}
         {!shown.length && <p class="empty">Ninguém com esse nome nesta escala.</p>}
       </div>
-      <p class="muted" style={{ textAlign: 'center', marginTop: 'auto' }}>{list.length} pessoas nesta escala</p>
+      <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+        <p class="muted">{list.length} pessoas nesta escala</p>
+        <Coffee />
+      </div>
     </main>
   );
 }

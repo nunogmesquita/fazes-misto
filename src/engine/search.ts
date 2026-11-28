@@ -19,6 +19,11 @@ export interface Proposal {
   size: number;
   /** Days between the requested day and the day the requester gets/gives in return. */
   dist: number;
+  /**
+   * When the requested day is a weekend or holiday: whether the day exchanged for it is one too.
+   * `null` when the requested day is a weekday or there is no exchange day.
+   */
+  similar: boolean | null;
   score: number;
 }
 
@@ -72,14 +77,20 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
     return v;
   };
 
-  const add = (kind: ProposalKind, moves: Move[], relaxBy: Map<number, Relax[]>, dist: number) => {
+  const restDay = (d: number) => ctx.schedule.days[d - 1].kind !== 'weekday';
+  /** `other`: the day exchanged for the requested one (null when there is none, e.g. a favour). */
+  const add = (kind: ProposalKind, moves: Move[], relaxBy: Map<number, Relax[]>, dist: number, other: number | null = null) => {
     const id = kind + ':' + moves.map((m) => `${m.from}>${m.to}:${unitKey(m.unit)}`).join('|');
     if (seen.has(id)) return;
     seen.add(id);
     const relax = [...relaxBy].filter(([, t]) => t.length).map(([person, tags]) => ({ person, tags }));
     const people = new Set(moves.flatMap((m) => [m.from, m.to]));
     const pen = relax.reduce((s, r) => s + r.tags.length * (r.person === me.idx ? 1 : 3), 0);
-    all.push({ id, kind, moves, relax, size: people.size, dist, score: pen * 1000 + people.size * 100 + dist });
+    // Weekend/holiday for weekend/holiday comes first, above everything else.
+    // Dropping a shift but still working that same day doesn't free the weekend, so it never counts as similar.
+    const similar = restDay(anchor) && other !== null ? restDay(other) && !(req.kind === 'largar' && other === anchor) : null;
+    const score = (similar === false ? 1e6 : 0) + pen * 1000 + people.size * 100 + dist;
+    all.push({ id, kind, moves, relax, size: people.size, dist, similar, score });
   };
 
   // --- What the requester gives and may get back -----------------------------------------
@@ -144,7 +155,8 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
       // Giving a shift away and getting another on the same day is a fallback when dropping, so rank it last.
       const sameDay = req.kind === 'largar' && y.day === x.day;
       const dist = sameDay ? 50 : Math.abs((req.kind === 'largar' ? y.day : x.day) - anchor);
-      add('direta', [{ from: me.idx, to: o.idx, unit: x }, { from: o.idx, to: me.idx, unit: y }], new Map([[me.idx, vm.relax], [o.idx, vo.relax]]), dist);
+      const other = req.kind === 'largar' ? y.day : x.day;
+      add('direta', [{ from: me.idx, to: o.idx, unit: x }, { from: o.idx, to: me.idx, unit: y }], new Map([[me.idx, vm.relax], [o.idx, vo.relax]]), dist, other);
     }
   }
 
@@ -189,7 +201,7 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
               const people = [me, ...chain];
               const moves = legs.map((u, i) => ({ from: people[i].idx, to: people[(i + 1) % people.length].idx, unit: u }));
               const dist = Math.abs((req.kind === 'largar' ? y.day : x.day) - anchor);
-              add('indireta', moves, new Map([...relaxBy, [me.idx, meRelax]]), dist);
+              add('indireta', moves, new Map([...relaxBy, [me.idx, meRelax]]), dist, req.kind === 'largar' ? y.day : x.day);
             }
           } else {
             const nextIsLast = chain.length + 2 === size;

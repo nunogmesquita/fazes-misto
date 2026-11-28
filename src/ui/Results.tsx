@@ -17,8 +17,11 @@ function Sw({ u }: { u: Unit }) {
   return <span class={`sw ${famSw[u.family].cls}`}>{famSw[u.family].text}</span>;
 }
 
-function Tags({ s, p, me }: { s: Schedule; p: Proposal; me: number }) {
-  if (!p.relax.length && !(p.kind === 'favor')) return null;
+function Tags({ s, p, me, focus }: { s: Schedule; p: Proposal; me: number; focus: Focus }) {
+  if (!p.relax.length && p.kind !== 'favor' && !p.similar) return null;
+  const got = p.moves.find((m) => m.to === me && m.from !== me);
+  const gave = p.moves.find((m) => m.from === me);
+  const other = got && gave ? (got.unit.day === gave.unit.day ? null : p.similar && (focus === 'give' ? gave.unit.day : got.unit.day)) : null;
   return (
     <span class="tags">
       {p.relax.flatMap((r) =>
@@ -29,6 +32,7 @@ function Tags({ s, p, me }: { s: Schedule; p: Proposal; me: number }) {
         }),
       )}
       {p.kind === 'favor' && <span class="tag me">sem troca</span>}
+      {other ? <span class="tag same">{s.days[other - 1].kind === 'holiday' ? 'Também feriado' : 'Também fim de semana'}</span> : null}
     </span>
   );
 }
@@ -112,7 +116,7 @@ function Card({ ctx, p, me, open, onToggle, focus }: { ctx: Ctx; p: Proposal; me
         <span>
           <b>{title}</b>
           <span class="muted">{line}</span>
-          <Tags s={s} p={p} me={me} />
+          <Tags s={s} p={p} me={me} focus={focus} />
         </span>
         <Chevron open={open} />
       </button>

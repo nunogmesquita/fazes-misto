@@ -4,6 +4,7 @@ import type { Family, Unit } from '../engine/model';
 import type { PersonCtx } from '../engine/rules';
 import { dayLong } from '../engine/text';
 import { FAMILY_HOURS, famSw, look } from './cells';
+import { holidayName } from './holidays';
 import { Bolt, Calendar, Chain, Swap } from './icons';
 
 export type Action = 'largar' | 'quero';
@@ -58,6 +59,9 @@ export function Panel(p: Props) {
         <div>
           <b>{dayLong(p.schedule, p.day)}</b>
           <span class="muted">{l.hours || (l.cls === 'off' ? 'Folga' : '')}</span>
+          {p.schedule.days[p.day - 1].kind === 'holiday' && (
+            <span class="muted">Feriado · {holidayName(p.schedule.year, p.schedule.month.number, p.day) ?? 'municipal'}</span>
+          )}
         </div>
       </div>
 

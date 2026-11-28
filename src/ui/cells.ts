@@ -1,3 +1,4 @@
+import type { Legend } from '../parse/types';
 import { LOCKED_CODES, M_CODES, OFF_CODES, T_CODES, type Family } from '../engine/model';
 
 const isShift = (c: string) => M_CODES.has(c) || T_CODES.has(c) || c === 'S6' || c === 'N8' || LOCKED_CODES.has(c);
@@ -55,4 +56,19 @@ export function cellSw(cell: string[]): { cls: string; text: string } {
   if (l.cls === 'N8M' || l.cls === 'MN') return { cls: 'MT', text: l.label };
   if (l.cls === 'lock') return { cls: 'M', text: 'MT22' };
   return { cls: l.cls, text: l.label };
+}
+
+const SHIFT_NAME: Record<string, string> = { M: 'Manhã', M2: 'Manhã', MT22: 'Manhã longa', T59: 'Tarde', T64: 'Tarde', S6: 'Noite', N8: 'Fim da noite' };
+
+/** Plain description of a day's codes for tooltips: "Manhã 08:00–15:00 + Tarde 15:00–21:30". */
+export function describe(cell: string[], legend: Legend): string {
+  if (!cell.length) return 'Folga';
+  return cell
+    .map((c) => {
+      const sh = legend.shifts.find((x) => x.code === c);
+      if (sh) return `${SHIFT_NAME[c] ?? c} ${sh.start}–${sh.end}`;
+      const ab = legend.absences.find((x) => x.code === c);
+      return ab ? ab.label : c;
+    })
+    .join(' + ');
 }

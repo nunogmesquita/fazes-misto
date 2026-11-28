@@ -10,7 +10,7 @@ import { famSw } from './ui/cells';
 import { Upload } from './ui/icons';
 import { type Action, type Mode, Panel, unitsOn, wantable } from './ui/Panel';
 import { ResultsView } from './ui/Results';
-import { Brand, NameScreen, UploadScreen } from './ui/screens';
+import { Brand, Coffee, NameScreen, UploadScreen } from './ui/screens';
 
 const KEY_HTML = 'fazes-misto:escala';
 const KEY_ME = 'fazes-misto:nome';
@@ -184,7 +184,7 @@ function Main({ schedule, me, onChangePerson, onNewFile }: { schedule: Schedule;
           <Brand />
           {personChip}
           {panel || <p class="muted">Toca num dia para largar um turno, ou para pedir um.</p>}
-          <div style={{ marginTop: 'auto' }}>{newFile}</div>
+          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>{newFile}<Coffee /></div>
         </aside>
       )}
 
@@ -202,6 +202,7 @@ function Main({ schedule, me, onChangePerson, onNewFile }: { schedule: Schedule;
         <Calendar schedule={schedule} cells={person.cells} selected={day} long={layout === 'desktop'} onPick={pickDay} />
         {layout === 'tablet' && panel && <div class="sheet panel-card">{panel}</div>}
         {layout === 'tablet' && !panel && <p class="muted">Toca num dia para largar um turno, ou para pedir um.</p>}
+        {layout !== 'desktop' && <div style={{ display: 'flex', justifyContent: 'center' }}><Coffee /></div>}
       </section>
 
       {layout === 'phone' && panel && !showResults && (

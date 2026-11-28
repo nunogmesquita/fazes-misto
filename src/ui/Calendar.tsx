@@ -1,9 +1,11 @@
 import type { Schedule } from '../parse/types';
-import { look } from './cells';
+import { describe, look } from './cells';
+import { holidayName } from './holidays';
 
 const WD = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
 const WD_LONG = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 const WD_NAME = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const WD_TITLE = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
 interface Props {
   schedule: Schedule;
@@ -26,18 +28,26 @@ export function Calendar({ schedule, cells, selected, highlight, long, onPick }:
         if (d < 1 || d > cells.length) return <div class="tile blank" key={k} />;
         const l = look(cells[d - 1]);
         const day = schedule.days[d - 1];
-        const cls = ['tile', l.cls, day.kind === 'holiday' ? 'hol' : '', selected === d ? 'sel' : '', highlight?.has(d) ? 'hl' : ''].join(' ');
+        const hol = day.kind === 'holiday' ? holidayName(schedule.year, schedule.month.number, d) ?? 'Feriado' : null;
+        const what = describe(cells[d - 1], schedule.legend);
+        const col = k % 7;
+        const cls = ['tile', l.cls, hol ? 'hol' : '', selected === d ? 'sel' : '', highlight?.has(d) ? 'hl' : ''].join(' ');
         return (
           <button
             key={k}
             class={cls}
             disabled={l.away}
             aria-pressed={selected === d}
-            aria-label={`${WD_NAME[day.weekday]} ${d}${day.kind === 'holiday' ? ', feriado' : ''}: ${l.label}`}
+            aria-label={`${WD_NAME[day.weekday]} ${d}${hol ? `, feriado: ${hol}` : ''}. ${what}`}
             onClick={() => onPick(d)}
           >
             <span class="d">{d}</span>
-            <span class="lower"><span class="c">{l.label}</span><span class="h">{l.hours}</span></span>
+            <span class="lower"><span class="c">{l.label}</span></span>
+            <span class={`tip${col === 0 ? ' tip-l' : col === 6 ? ' tip-r' : ''}`} aria-hidden="true">
+              <b>{WD_TITLE[day.weekday]}, {d} de {schedule.month.name.toLowerCase()}</b>
+              {hol && <span class="tip-hol">Feriado · {hol}</span>}
+              <span>{what}</span>
+            </span>
           </button>
         );
       })}
