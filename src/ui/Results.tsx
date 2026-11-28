@@ -152,10 +152,11 @@ function Card({ ctx, p, me, open, onToggle, focus }: { ctx: Ctx; p: Proposal; me
   );
 }
 
-function List({ ctx, list, me, empty, focus }: { ctx: Ctx; list: Proposal[]; me: number; empty: string; focus: Focus }) {
+function List({ ctx, list, me, empty, focus, onOpen }: { ctx: Ctx; list: Proposal[]; me: number; empty: string; focus: Focus; onOpen?: (p: Proposal | null) => void }) {
   const [open, setOpen] = useState<string | null>(list[0]?.id ?? null);
   const [n, setN] = useState(8);
   useEffect(() => { setOpen(list[0]?.id ?? null); setN(8); }, [list]);
+  useEffect(() => { onOpen?.(list.find((p) => p.id === open) ?? null); }, [open, list]);
   if (!list.length) return <p class="empty">{empty}</p>;
   return (
     <div class="list">
@@ -177,9 +178,12 @@ interface Props {
   onBack?: () => void;
   /** "Quero" requests care about what she gives; "Largar" about what she gets. */
   focus: Focus;
+  /** Called with the result card currently open (to mark its days on the requester's calendar). */
+  onOpen?: (p: Proposal | null) => void;
 }
 
-export function ResultsView({ ctx, me, title, sub, sw, results, tab, setTab, onBack, focus }: Props) {
+export function ResultsView({ ctx, me, title, sub, sw, results, tab, setTab, onBack, focus, onOpen }: Props) {
+  useEffect(() => { if (!results) onOpen?.(null); }, [results]);
   const [favOpen, setFavOpen] = useState(false);
   useEffect(() => setFavOpen(false), [results]);
   const tabs: { m: Mode; name: string; n: number }[] = [
@@ -204,19 +208,19 @@ export function ResultsView({ ctx, me, title, sub, sw, results, tab, setTab, onB
           </div>
           {tab === 'direta' && (
             <>
-              <List focus={focus} ctx={ctx} list={results.direta} me={me} empty="Ninguém troca diretamente. Experimenta Indireta ou Hardcore." />
+              <List onOpen={onOpen} focus={focus} ctx={ctx} list={results.direta} me={me} empty="Ninguém troca diretamente. Experimenta Indireta ou Hardcore." />
               {results.favores.length > 0 && (
                 <>
                   <button class="ghost dashed" aria-expanded={favOpen} onClick={() => setFavOpen(!favOpen)}>
                     <span>Só cobrem, sem troca</span><strong>{results.favores.length}</strong>
                   </button>
-                  {favOpen && <List focus={focus} ctx={ctx} list={results.favores} me={me} empty="" />}
+                  {favOpen && <List onOpen={onOpen} focus={focus} ctx={ctx} list={results.favores} me={me} empty="" />}
                 </>
               )}
             </>
           )}
-          {tab === 'indireta' && <List focus={focus} ctx={ctx} list={results.indireta} me={me} empty="Não há cadeias de 3 a 5 pessoas para este turno." />}
-          {tab === 'hardcore' && <List focus={focus} ctx={ctx} list={results.hardcore} me={me} empty="Nem com mistos se resolve este." />}
+          {tab === 'indireta' && <List onOpen={onOpen} focus={focus} ctx={ctx} list={results.indireta} me={me} empty="Não há cadeias de 3 a 5 pessoas para este turno." />}
+          {tab === 'hardcore' && <List onOpen={onOpen} focus={focus} ctx={ctx} list={results.hardcore} me={me} empty="Nem com mistos se resolve este." />}
         </>
       )}
     </>

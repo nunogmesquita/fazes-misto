@@ -3,7 +3,8 @@ import { parsePmt, PmtParseError } from './parse/pmt';
 import type { Schedule } from './parse/types';
 import type { Family, Unit } from './engine/model';
 import { buildCtx } from './engine/rules';
-import { search, type Request } from './engine/search';
+import { search, type Proposal, type Request } from './engine/search';
+import { check } from './engine/rules';
 import { dayLong, initials, prettyName } from './engine/text';
 import { Calendar } from './ui/Calendar';
 import { famSw } from './ui/cells';
@@ -126,6 +127,15 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
   }, [day, action, unit, family, days, me]);
 
   const results = useMemo(() => (req ? search(ctx, req) : null), [ctx, req]);
+  // Days of my month that the open result card would change.
+  const [openP, setOpenP] = useState<Proposal | null>(null);
+  const changed = useMemo(() => {
+    // Ignore a card left over from an earlier search (e.g. the phone results screen was closed).
+    if (!openP || !results || ![results.direta, results.favores, results.indireta, results.hardcore].some((l) => l.includes(openP))) return undefined;
+    const v = check(ctx, person, openP.moves.filter((m) => m.from === me).map((m) => m.unit), openP.moves.filter((m) => m.to === me).map((m) => m.unit));
+    if (!v.ok) return undefined;
+    return new Set(v.cells.map((c, i) => (c.join(' ') !== person.cells[i].join(' ') ? i + 1 : 0)).filter(Boolean));
+  }, [openP, results, ctx, person, me]);
   const counts = results ? { direta: results.direta.length, indireta: results.indireta.length, hardcore: results.hardcore.length } : null;
 
   const onMode = (m: Mode) => {
@@ -206,7 +216,8 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
           </div>
         </div>
         {layout === 'phone' && <p class="muted">{schedule.month.name} {schedule.year}</p>}
-        <Calendar schedule={schedule} cells={person.cells} selected={day} long={layout === 'desktop'} onPick={pickDay} />
+        <Calendar schedule={schedule} cells={person.cells} selected={day} highlight={changed} long={layout === 'desktop'} onPick={pickDay} />
+        {changed && changed.size > 0 && <p class="muted" style={{ fontSize: '14px' }}>Com contorno: os teus dias que mudam com a troca aberta.</p>}
         {layout === 'tablet' && panel && <div class="sheet panel-card">{panel}</div>}
         {layout === 'tablet' && !panel && <p class="muted">Toca num dia para largar um turno, ou para pedir um.</p>}
         {layout !== 'desktop' && <div style={{ display: 'flex', justifyContent: 'center' }}><Coffee /></div>}
@@ -221,13 +232,13 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
 
       {layout === 'phone' && showResults && (
         <div class="resview">
-          <ResultsView focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={setTab} onBack={() => setShowResults(false)} />
+          <ResultsView onOpen={setOpenP} focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={setTab} onBack={() => setShowResults(false)} />
         </div>
       )}
 
       {layout !== 'phone' && (
         <section class="results" aria-label="Resultados">
-          <ResultsView focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={(m) => { setTab(m); setChosen(m); }} />
+          <ResultsView onOpen={setOpenP} focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={(m) => { setTab(m); setChosen(m); }} />
         </section>
       )}
     </div>
