@@ -1,3 +1,4 @@
+import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { type Ctx, check } from '../engine/rules';
 import type { Proposal } from '../engine/search';
@@ -35,7 +36,9 @@ export function PersonSchedule({ ctx, p, me, start, onClose }: Props) {
   const afterCells = v.ok ? v.cells : person.cells;
   const changed = new Set(afterCells.map((c, i) => (c.join(' ') !== person.cells[i].join(' ') ? i + 1 : 0)).filter(Boolean));
 
-  return (
+  // Rendered on <body>: the results panel is sticky (its own stacking layer), and the outlined
+  // days on the requester's calendar would otherwise paint over the dialog.
+  return createPortal(
     <div class="modal" role="dialog" aria-modal="true" aria-label={`Escala de ${prettyName(person.name)}`} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div class="modal-box">
         <div class="reshead">
@@ -74,5 +77,5 @@ export function PersonSchedule({ ctx, p, me, start, onClose }: Props) {
         <p class="muted" style={{ fontSize: '14px' }}>Os dias com contorno são os que mudam.</p>
       </div>
     </div>
-  );
+  , document.body);
 }
