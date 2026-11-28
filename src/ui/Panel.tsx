@@ -34,8 +34,8 @@ interface Props {
   counts: Record<Mode, number> | null;
   days: Set<number> | null;
   setDays: (d: Set<number> | null) => void;
-  /** Desktop rail: modes stack vertically and show counts on the right. */
-  rail?: boolean;
+  /** Tablet/desktop: the results panel's tabs already pick the mode, so the buttons are left out. */
+  hideModes?: boolean;
 }
 
 export function Panel(p: Props) {
@@ -93,15 +93,16 @@ export function Panel(p: Props) {
         </div>
       )}
 
-      <div class="modes">
-        {modes.map(({ m, name, sub, icon }) => (
-          <button class="mode" key={m} aria-pressed={p.mode === m} disabled={!ready} onClick={() => p.onMode(m)}>
-            {icon}
-            <span><b>{name}</b><small>{sub}</small></span>
-            {p.rail && p.counts && <span class="count">{p.counts[m]}</span>}
-          </button>
-        ))}
-      </div>
+      {!p.hideModes && (
+        <div class="modes">
+          {modes.map(({ m, name, sub, icon }) => (
+            <button class="mode" key={m} aria-pressed={p.mode === m} disabled={!ready} onClick={() => p.onMode(m)}>
+              {icon}
+              <span><b>{name}</b><small>{sub}</small></span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <button class="ghost" aria-expanded={picking} onClick={() => setPicking(!picking)}>
         <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}><Calendar />{filterLabel}</span>

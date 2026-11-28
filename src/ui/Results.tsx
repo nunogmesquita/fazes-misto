@@ -198,7 +198,7 @@ export function ResultsView({ ctx, me, title, sub, sw, results, tab, setTab, onB
         <span class={`sw big ${sw.cls}`}>{sw.text}</span>
         <div><b>{title}</b><span class="muted">{sub}</span></div>
       </div>
-      {!results && <p class="empty">Toca num dia da escala e escolhe o modo.</p>}
+      {!results && <p class="empty">Toca num dia da escala para ver as trocas.</p>}
       {results && (
         <>
           <div class="seg" role="tablist">

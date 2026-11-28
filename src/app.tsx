@@ -109,7 +109,8 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
   const [showResults, setShowResults] = useState(false);
 
   const pickDay = (d: number) => {
-    if (d === day && layout === 'phone') return;
+    // Tapping the selected day again clears the selection.
+    if (d === day) { setDay(null); setChosen(null); return; }
     const units = unitsOn(person, d);
     const wants = wantable(person, d);
     setDay(d);
@@ -151,7 +152,7 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
   const head = {
     title: day ? dayLong(schedule, day) : 'Resultados',
     sub: day && fam ? `${action === 'largar' ? 'Largar' : 'Quero'} ${FAMILY_NAME[fam]}` : '',
-    sw: fam ? famSw[fam] : { cls: 'off', text: '—' },
+    sw: day && fam ? famSw[fam] : { cls: 'off', text: '—' },
   };
 
   const personChip = (
@@ -177,7 +178,7 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
       counts={counts}
       days={days}
       setDays={setDays}
-      rail={layout === 'desktop'}
+      hideModes={layout !== 'phone'}
     />
   );
 
