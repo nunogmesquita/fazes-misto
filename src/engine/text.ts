@@ -41,22 +41,48 @@ export function unitLabel(s: Schedule, u: Unit): string {
   return `${name} de ${dayShort(s, u.day)}`;
 }
 
-/** Ready-to-paste WhatsApp text for a proposal, written from the requester's side. */
-export function message(s: Schedule, p: Proposal, me: number): string {
+/** "o M de qui 17" / "a noite de sex 4", optionally with a possessive ("o teu M…", "a tua noite…"). */
+function withArticle(s: Schedule, u: Unit, owner?: 'meu' | 'teu') {
+  const fem = u.family === 'N';
+  const poss = owner ? ` ${owner === 'teu' ? (fem ? 'tua' : 'teu') : fem ? 'minha' : 'meu'}` : '';
+  return `${fem ? 'a' : 'o'}${poss} ${unitLabel(s, u).replace(/^(o|a) /, '')}`;
+}
+
+/** Just the shift, for same-day swaps: "o teu T", "a minha noite". */
+function shiftOnly(u: Unit, owner: 'meu' | 'teu') {
+  const fem = u.family === 'N';
+  const poss = owner === 'teu' ? (fem ? 'tua' : 'teu') : fem ? 'minha' : 'meu';
+  const what = u.family === 'N' ? 'noite' : u.family === 'MT' ? 'misto' : u.family;
+  return `${fem ? 'a' : 'o'} ${poss} ${what}`;
+}
+
+/**
+ * Ready-to-paste WhatsApp text for a proposal, written from the requester's side.
+ * `focus` is "give" when she asked for a shift (Quero), "get" when she is dropping one (Largar).
+ */
+export function message(s: Schedule, p: Proposal, me: number, focus: 'give' | 'get' = 'get'): string {
   const name = (i: number) => firstName(s.people[i].name);
   const mine = p.moves.find((m) => m.from === me);
   const back = p.moves.find((m) => m.to === me);
+  const thanks = 'Obrigada!';
 
   if (p.kind === 'favor') {
-    if (mine) return `Olá ${name(mine.to)}! Podes fazer ${unitLabel(s, mine.unit)} por mim?`;
-    if (back) return `Olá ${name(back.from)}! Queres que eu faça ${unitLabel(s, back.unit)} por ti?`;
+    if (mine) return `Olá ${name(mine.to)}! Preciso de um favor teu. Consegues fazer-me ${withArticle(s, mine.unit)}? ${thanks}`;
+    if (back) return `Olá ${name(back.from)}! Se te der jeito, posso fazer ${withArticle(s, back.unit, 'teu')}. Queres? ${thanks}`;
   }
   if (p.kind === 'direta' && mine && back) {
-    return `Olá ${name(mine.to)}! Trocas comigo? Fazes ${unitLabel(s, mine.unit).replace(/^(o|a) /, '$1 meu ').replace('a meu', 'a minha')} e eu faço ${unitLabel(s, back.unit).replace(/^(o|a) /, '$1 teu ').replace('a teu', 'a tua')}.`;
+    const hi = `Olá ${name(mine.to)}! Preciso de uma troca tua.`;
+    const sameDay = mine.unit.day === back.unit.day;
+    if (focus === 'give') {
+      const mineText = sameDay ? `${shiftOnly(mine.unit, 'meu')} nesse dia` : withArticle(s, mine.unit);
+      return `${hi} Consegues dar-me ${withArticle(s, back.unit, 'teu')} e eu faço-te ${mineText}? ${thanks}`;
+    }
+    const backText = sameDay ? `${shiftOnly(back.unit, 'teu')} nesse dia` : withArticle(s, back.unit, 'teu');
+    return `${hi} Consegues fazer-me ${withArticle(s, mine.unit)} e eu faço ${backText}? ${thanks}`;
   }
   const ids = [...new Set(p.moves.flatMap((m) => [m.from, m.to]))];
   const clash = new Set(ids.map(name)).size < ids.length;
   const who = (i: number) => (i === me ? 'Eu' : clash ? shortName(s.people[i].name) : name(i));
   const lines = p.moves.map((m) => `• ${unitLabel(s, m.unit).replace(/^(o|a) /, '')}: ${who(m.from)} → ${who(m.to)}`);
-  return `Proposta de troca em cadeia:\n${lines.join('\n')}\nToda a gente fica com o mesmo número de turnos. Alinham?`;
+  return `Olá! Preciso de uma troca e só dá se for entre nós ${ids.length}:\n${lines.join('\n')}\nNinguém fica com mais nem menos turnos. Conseguem? ${thanks}`;
 }

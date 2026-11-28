@@ -137,7 +137,7 @@ function Card({ ctx, p, me, open, onToggle, focus }: { ctx: Ctx; p: Proposal; me
             </div>
           )}
           <BeforeAfter ctx={ctx} p={p} me={me} />
-          <button class="primary" onClick={() => copy(message(s, p, me)).then(() => setCopied(true))}>
+          <button class="primary" onClick={() => copy(message(s, p, me, focus)).then(() => setCopied(true))}>
             {copied ? <><Check />Copiado</> : <><Copy />Copiar mensagem</>}
           </button>
         </div>

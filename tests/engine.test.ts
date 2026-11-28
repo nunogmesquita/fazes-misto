@@ -138,7 +138,17 @@ describe('search on the real (anonymised) December', () => {
 
   it('writes a readable PT-PT message', () => {
     const r = search(ctx, { kind: 'largar', me, unit: m17 }, { budgetMs: 200 });
-    expect(message(real, r.direta[0], me)).toMatch(/^Olá \S+! Trocas comigo\? Fazes o meu M de qui 17 e eu faço o teu M de \S+ \d+\.$/);
+    expect(message(real, r.direta[0], me)).toMatch(/^Olá \S+! Preciso de uma troca tua\. Consegues fazer-me o M de qui 17 e eu faço o teu M de \S+ \d+\? Obrigada!$/);
+    expect(message(real, r.favores[0], me)).toMatch(/^Olá \S+! Preciso de um favor teu\. Consegues fazer-me o M de qui 17\? Obrigada!$/);
+    expect(message(real, r.indireta[0], me)).toMatch(/^Olá! Preciso de uma troca e só dá se for entre nós 3:\n• M de qui 17: Eu → /);
+  });
+
+  it('writes the "Quero" message around the shift she wants', () => {
+    const r = search(ctx, { kind: 'quero', me, day: 12, family: 'M' }, { budgetMs: 200 });
+    const same = r.direta.find((p) => p.moves.every((m) => m.unit.day === 12))!;
+    expect(message(real, same, me, 'give')).toMatch(/^Olá \S+! Preciso de uma troca tua\. Consegues dar-me o teu M de sáb 12 e eu faço-te o meu T nesse dia\? Obrigada!$/);
+    const fav = r.hardcore.find((p) => p.kind === 'favor');
+    if (fav) expect(message(real, fav, me, 'give')).toMatch(/^Olá \S+! Se te der jeito, posso fazer o teu M de sáb 12\. Queres\? Obrigada!$/);
   });
 });
 
