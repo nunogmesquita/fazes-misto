@@ -1,0 +1,46 @@
+import type { Schedule } from '../parse/types';
+import { look } from './cells';
+
+const WD = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
+const WD_LONG = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
+const WD_NAME = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+
+interface Props {
+  schedule: Schedule;
+  cells: string[][];
+  selected: number | null;
+  highlight?: Set<number>;
+  long?: boolean;
+  onPick: (day: number) => void;
+}
+
+export function Calendar({ schedule, cells, selected, highlight, long, onPick }: Props) {
+  // Monday-first grid: JS weekday 1 (Mon) → column 0.
+  const lead = (schedule.days[0].weekday + 6) % 7;
+  const total = Math.ceil((lead + cells.length) / 7) * 7;
+  return (
+    <div class="cal" role="grid" aria-label={`Escala de ${schedule.month.name}`}>
+      {(long ? WD_LONG : WD).map((w, i) => <div class="wd" key={'w' + i} aria-hidden="true">{w}</div>)}
+      {Array.from({ length: total }, (_, k) => {
+        const d = k - lead + 1;
+        if (d < 1 || d > cells.length) return <div class="tile blank" key={k} />;
+        const l = look(cells[d - 1]);
+        const day = schedule.days[d - 1];
+        const cls = ['tile', l.cls, day.kind === 'holiday' ? 'hol' : '', selected === d ? 'sel' : '', highlight?.has(d) ? 'hl' : ''].join(' ');
+        return (
+          <button
+            key={k}
+            class={cls}
+            disabled={l.away}
+            aria-pressed={selected === d}
+            aria-label={`${WD_NAME[day.weekday]} ${d}${day.kind === 'holiday' ? ', feriado' : ''}: ${l.label}`}
+            onClick={() => onPick(d)}
+          >
+            <span class="d">{d}</span>
+            <span class="lower"><span class="c">{l.label}</span><span class="h">{l.hours}</span></span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

@@ -1,0 +1,148 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parsePmt, parseWindows, toMinutes, type Schedule } from '../src/parse/pmt';
+
+const html = readFileSync(join(import.meta.dirname, 'fixtures/pmt-dez-2026.html'), 'utf8');
+const s: Schedule = parsePmt(html);
+const person = (name: string) => s.people.find((p) => p.name === name)!;
+
+describe('parsePmt — header', () => {
+  it('reads month and year', () => {
+    expect(s.month).toEqual({ name: 'Dezembro', number: 12 });
+    expect(s.year).toBe(2026);
+  });
+
+  it('has 31 days with letters and computed weekdays', () => {
+    expect(s.days).toHaveLength(31);
+    expect(s.days.map((d) => d.d)).toEqual(Array.from({ length: 31 }, (_, i) => i + 1));
+    expect(s.days[0]).toMatchObject({ d: 1, weekdayLetter: 'T', weekday: 2 }); // terça
+    expect(s.days[30]).toMatchObject({ d: 31, weekdayLetter: 'Q', weekday: 4 });
+  });
+
+  it('marks holidays and weekends', () => {
+    const kinds = Object.fromEntries(s.days.map((d) => [d.d, d.kind]));
+    expect(kinds[1]).toBe('holiday');
+    expect(kinds[8]).toBe('holiday');
+    expect(kinds[25]).toBe('holiday');
+    expect(s.days.filter((d) => d.kind === 'holiday').map((d) => d.d)).toEqual([1, 8, 25]);
+    expect(s.days.filter((d) => d.kind === 'sat').map((d) => d.d)).toEqual([5, 12, 19, 26]);
+    expect(s.days.filter((d) => d.kind === 'sun').map((d) => d.d)).toEqual([6, 13, 20, 27]);
+    expect(kinds[2]).toBe('weekday');
+  });
+});
+
+describe('parsePmt — people', () => {
+  it('has 45 people × 31 day cells', () => {
+    expect(s.people).toHaveLength(45);
+    for (const p of s.people) expect(p.cells).toHaveLength(31);
+  });
+
+  it('parses idx, mec and name', () => {
+    expect(s.people[0]).toMatchObject({ idx: 0, mec: '900001', name: 'ALICE ALVES' });
+    expect(s.people.at(-1)!.idx).toBe(46); // gaps in numbering are kept
+  });
+
+  it('splits double-code cells', () => {
+    const p = s.people[1];
+    expect(p.cells[0]).toEqual(['Fer']);
+    expect(p.cells[2]).toEqual(['M', 'T64']);
+    const q = s.people[2];
+    expect(q.cells[9]).toEqual(['N8', 'S6']);
+    expect(q.cells[12]).toEqual(['N8', 'T59']);
+  });
+
+  it('every cell has 1–2 codes', () => {
+    for (const p of s.people) for (const c of p.cells) expect(c.length === 1 || c.length === 2).toBe(true);
+  });
+});
+
+describe('parsePmt — legend', () => {
+  it('has the 7 shifts', () => {
+    expect(s.legend.shifts.map((x) => x.code)).toEqual(['M', 'M2', 'MT22', 'N8', 'S6', 'T59', 'T64']);
+    expect(s.legend.shifts.find((x) => x.code === 'N8')).toEqual({ code: 'N8', start: '00:00', end: '08:30', hours: 8.5 });
+    expect(s.legend.shifts.find((x) => x.code === 'S6')).toMatchObject({ start: '21:00', end: '24:00', hours: 3 });
+  });
+
+  it('has absence codes', () => {
+    expect(s.legend.absences).toContainEqual({ code: 'DC', label: 'Descanso Complementar' });
+    expect(s.legend.absences).toContainEqual({ code: 'LIp', label: 'Licença Sem Vencimento / Formativas (Planeada)' });
+    expect(s.legend.absences).toHaveLength(10);
+  });
+
+  it('every code used in cells is in the legend', () => {
+    const known = new Set([...s.legend.shifts, ...s.legend.absences].map((x) => x.code));
+    const used = new Set(s.people.flatMap((p) => p.cells.flat()));
+    expect([...used].filter((c) => !known.has(c))).toEqual([]);
+  });
+});
+
+describe('parsePmt — coverage target', () => {
+  it('reads DISTRIBUICAO per day', () => {
+    expect(s.coverageTarget.M).toEqual(Array(31).fill(10));
+    expect(s.coverageTarget.T).toEqual(Array(31).fill(6));
+    expect(s.coverageTarget.S).toEqual(Array(31).fill(5));
+    expect(s.coverageTarget.N).toEqual(Array(31).fill(5));
+  });
+});
+
+describe('parsePmt — restrictions', () => {
+  it('reads Especificidades and Amamentação lines', () => {
+    expect(s.restrictions.filter((r) => r.kind === 'horario')).toHaveLength(4);
+    expect(s.restrictions.filter((r) => r.kind === 'amamentacao')).toHaveLength(3);
+    for (const r of s.restrictions) expect(s.people.some((p) => p.mec === r.mec)).toBe(true);
+  });
+
+  it('parses weekday-only windows', () => {
+    const p = s.people.find((x) => x.idx === 22)!;
+    const r = s.restrictions.find((x) => x.mec === p.mec)!;
+    expect(r.name).toBe(p.name);
+    expect(r.text).toMatch(/^Horário Flexivel \(Parentalidade\)/);
+    expect(r.windows).toEqual([
+      null,
+      { start: '08:00', end: '20:00' },
+      { start: '08:00', end: '20:00' },
+      { start: '08:00', end: '20:00' },
+      { start: '08:00', end: '20:00' },
+      { start: '08:00', end: '20:00' },
+      null,
+    ]);
+  });
+
+  it('parses windows that include the weekend', () => {
+    const p = s.people.find((x) => x.idx === 34)!;
+    const r = s.restrictions.find((x) => x.mec === p.mec)!;
+    expect(r.windows![0]).toEqual({ start: '08:00', end: '21:30' });
+    expect(r.windows![1]).toEqual({ start: '08:00', end: '15:00' });
+    expect(r.windows![6]).toEqual({ start: '08:00', end: '21:30' });
+  });
+
+  it('has null windows when the line has none', () => {
+    const r = s.restrictions.find((x) => x.text.startsWith('Estatuto Trabalhador Estudante'))!;
+    expect(r.windows).toBeNull();
+    for (const a of s.restrictions.filter((x) => x.kind === 'amamentacao')) expect(a.windows).toBeNull();
+  });
+
+  it('resolves a typo’d staff number by name', () => {
+    const r = s.restrictions.find((x) => x.rawMec !== x.mec)!;
+    expect(r.kind).toBe('amamentacao');
+    expect(r.rawMec.endsWith(r.mec)).toBe(true);
+    expect(person(r.name).mec).toBe(r.mec);
+  });
+});
+
+describe('helpers', () => {
+  it('parseWindows handles -feira and unknown text', () => {
+    expect(parseWindows('Segunda-feira (09:00-13:00)')![1]).toEqual({ start: '09:00', end: '13:00' });
+    expect(parseWindows('nada')).toBeNull();
+  });
+
+  it('toMinutes', () => {
+    expect(toMinutes('08:30')).toBe(510);
+    expect(toMinutes('24:00')).toBe(1440);
+  });
+
+  it('rejects non-PMT input', () => {
+    expect(() => parsePmt('<html><body><p>olá</p></body></html>')).toThrow(/mês/);
+  });
+});

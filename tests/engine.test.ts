@@ -1,0 +1,150 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parsePmt } from '../src/parse/pmt';
+import type { Schedule } from '../src/parse/types';
+import { normalise, unitsOf } from '../src/engine/model';
+import { buildCtx, check } from '../src/engine/rules';
+import { search } from '../src/engine/search';
+import { message, prettyName, shortName } from '../src/engine/text';
+
+const real = parsePmt(readFileSync(join(import.meta.dirname, 'fixtures/pmt-dez-2026.html'), 'utf8'));
+const ctx = buildCtx(real);
+const idx = (name: string) => real.people.findIndex((p) => p.name === name);
+
+/** Tiny hand-made schedule: 7 days starting on a Monday, no holidays. */
+function mini(rows: Record<string, string[]>, restrictions: Schedule['restrictions'] = []): Schedule {
+  const people = Object.entries(rows).map(([name, cells], i) => ({
+    idx: i, mec: String(1000 + i), name, cells: cells.map((c) => (c ? c.split(' ') : [])),
+  }));
+  const n = people[0].cells.length;
+  return {
+    month: { name: 'Teste', number: 1 },
+    year: 2027,
+    days: Array.from({ length: n }, (_, i) => ({ d: i + 1, weekdayLetter: '', weekday: (i + 1) % 7, kind: 'weekday' as const })),
+    legend: { shifts: [], absences: [] },
+    people,
+    restrictions,
+    coverageTarget: { M: [], T: [], S: [], N: [] },
+  };
+}
+
+describe('units', () => {
+  it('pairs S6 with the next day N8 as one night, and skips nights crossing the month', () => {
+    const u = unitsOf([['N8'], ['S6'], ['N8'], ['M', 'T64'], ['MT22'], ['S6']]);
+    expect(u.map((x) => `${x.family}@${x.day}`)).toEqual(['N@2', 'M@4', 'T@4', 'MT@4']);
+  });
+
+  it('offers morning, afternoon and whole day for a misto day, and never MT22', () => {
+    const u = unitsOf([['M', 'T64'], ['MT22']]);
+    expect(u.map((x) => x.family)).toEqual(['M', 'T', 'MT']);
+  });
+
+  it('turns a lone T64 into T59 and a joined T into T64', () => {
+    expect(normalise([['T64'], ['T59', 'M']])).toEqual([['T59'], ['M', 'T64']]);
+  });
+});
+
+describe('rules', () => {
+  const s = mini({
+    A: ['M', 'T59', 'DC', 'M', 'DS', 'M', 'DC'],
+    B: ['DC', 'M', 'M', 'DC', 'T59', 'Fe', 'S6'],
+    F: ['M', 'M', 'DC', 'M', 'M', 'DC', 'DC'],
+    N: ['S6', 'N8', 'DS', 'S6', 'N8', 'DC', 'DC'],
+  }, [{ mec: '1002', rawMec: '1002', name: 'F', kind: 'horario', text: '', windows: [null, { start: '08:00', end: '20:00' }, { start: '08:00', end: '20:00' }, { start: '08:00', end: '20:00' }, { start: '08:00', end: '20:00' }, { start: '08:00', end: '20:00' }, null] }]);
+  const c = buildCtx(s);
+  const [A, B, F, N] = c.people;
+  const mOf = (p: typeof A, d: number) => p.units.find((u) => u.family === 'M' && u.day === d)!;
+
+  it('nobody works on holidays/leave codes like Fe', () => {
+    expect(check(c, B, [], [mOf(A, 6)]).ok).toBe(false);
+  });
+
+  it('nobody gets a shift family they never do (no nights for day-only people)', () => {
+    const night = N.units.find((u) => u.family === 'N')!;
+    expect(check(c, A, [], [night])).toMatchObject({ ok: false, why: 'familia' });
+  });
+
+  it('respects weekday-only windows (no Saturday/Sunday for F)', () => {
+    const sun = { family: 'M' as const, day: 7, parts: [{ day: 7, code: 'M' }] };
+    expect(check(c, F, [], [sun])).toMatchObject({ ok: false, why: 'horario' });
+  });
+
+  it('flags a new misto and short rest as relaxations, not errors', () => {
+    const v = check(c, A, [], [mOf(B, 2)]); // A has T59 on day 2 → M + T64
+    expect(v).toMatchObject({ ok: true, relax: ['misto'] });
+    const t5 = B.units.find((u) => u.family === 'T' && u.day === 5)!;
+    expect(check(c, A, [], [t5]).ok).toBe(true); // day 5 DS → T, next day M: 10h30 rest is fine
+  });
+
+  it('flags M followed by a night the same day as short rest', () => {
+    const s2 = mini({ X: ['M', 'DC'], Y: ['S6', 'N8'] });
+    const c2 = buildCtx(s2);
+    c2.people[0].families.add('N');
+    const v = check(c2, c2.people[0], [], [c2.people[1].units[0]]);
+    expect(v).toMatchObject({ ok: true, relax: ['descanso'] });
+  });
+});
+
+describe('search on the real (anonymised) December', () => {
+  const me = idx('NOÉMIA VALENTE'); // day-only nurse, M and T59
+  const m17 = ctx.people[me].units.find((u) => u.family === 'M' && u.day === 17)!;
+
+  it('finds direct swaps for an M, all valid for both people', () => {
+    const r = search(ctx, { kind: 'largar', me, unit: m17 }, { budgetMs: 3000 });
+    expect(r.direta.length).toBeGreaterThan(0);
+    for (const p of r.direta) {
+      expect(p.moves).toHaveLength(2);
+      expect(p.relax).toEqual([]);
+      const give = p.moves.find((m) => m.from === me)!;
+      expect(give.unit.day).toBe(17);
+    }
+    expect(r.favores.length).toBeGreaterThan(0);
+  });
+
+  it('finds chains of 3+ people where everyone keeps the same number of shifts', () => {
+    const r = search(ctx, { kind: 'largar', me, unit: m17 }, { budgetMs: 3000 });
+    expect(r.indireta.length).toBeGreaterThan(0);
+    for (const p of r.indireta) {
+      expect(p.size).toBeGreaterThanOrEqual(3);
+      const people = new Set(p.moves.flatMap((m) => [m.from, m.to]));
+      for (const who of people) {
+        expect(p.moves.filter((m) => m.from === who).length).toBe(p.moves.filter((m) => m.to === who).length);
+      }
+    }
+  });
+
+  it('Hardcore results all carry at least one relaxation', () => {
+    const r = search(ctx, { kind: 'largar', me, unit: m17 }, { budgetMs: 2000 });
+    for (const p of r.hardcore) expect(p.relax.length).toBeGreaterThan(0);
+  });
+
+  it('respects "dias que aceito"', () => {
+    const r = search(ctx, { kind: 'largar', me, unit: m17, days: new Set([13, 15]) }, { budgetMs: 500 });
+    for (const p of r.direta) expect([13, 15]).toContain(p.moves.find((m) => m.to === me)!.unit.day);
+  });
+
+  it('"Quero": wanting the M of day 12 (she has T59) finds a same-day swap', () => {
+    expect(real.people[me].cells[11]).toEqual(['T59']);
+    const r = search(ctx, { kind: 'quero', me, day: 12, family: 'M' }, { budgetMs: 1500 });
+    const all = [...r.direta, ...r.indireta, ...r.hardcore];
+    expect(all.length).toBeGreaterThan(0);
+    for (const p of all) {
+      const got = p.moves.find((m) => m.to === me)!;
+      expect(got.unit).toMatchObject({ family: 'M', day: 12 });
+    }
+    expect(r.direta.some((p) => p.moves.find((m) => m.from === me)!.unit.day === 12)).toBe(true);
+  });
+
+  it('writes a readable PT-PT message', () => {
+    const r = search(ctx, { kind: 'largar', me, unit: m17 }, { budgetMs: 200 });
+    expect(message(real, r.direta[0], me)).toMatch(/^Olá \S+! Trocas comigo\? Fazes o meu M de qui 17 e eu faço o teu M de \S+ \d+\.$/);
+  });
+});
+
+describe('names', () => {
+  it('formats names', () => {
+    expect(prettyName('ANA CATARINA DA SILVA')).toBe('Ana Catarina da Silva');
+    expect(shortName('ANA CATARINA DA SILVA')).toBe('Ana Silva');
+  });
+});

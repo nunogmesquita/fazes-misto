@@ -1,0 +1,227 @@
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { parsePmt, PmtParseError } from './parse/pmt';
+import type { Schedule } from './parse/types';
+import type { Family, Unit } from './engine/model';
+import { buildCtx } from './engine/rules';
+import { search, type Request } from './engine/search';
+import { dayLong, initials, prettyName } from './engine/text';
+import { Calendar } from './ui/Calendar';
+import { famSw } from './ui/cells';
+import { Upload } from './ui/icons';
+import { type Action, type Mode, Panel, unitsOn, wantable } from './ui/Panel';
+import { ResultsView } from './ui/Results';
+import { Brand, NameScreen, UploadScreen } from './ui/screens';
+
+const KEY_HTML = 'fazes-misto:escala';
+const KEY_ME = 'fazes-misto:nome';
+
+type Layout = 'phone' | 'tablet' | 'desktop';
+
+function useLayout(): Layout {
+  const get = (): Layout => (matchMedia('(min-width: 1200px)').matches ? 'desktop' : matchMedia('(min-width: 768px)').matches ? 'tablet' : 'phone');
+  const [l, setL] = useState(get);
+  useEffect(() => {
+    const on = () => setL(get());
+    const qs = [matchMedia('(min-width: 1200px)'), matchMedia('(min-width: 768px)')];
+    qs.forEach((q) => q.addEventListener('change', on));
+    return () => qs.forEach((q) => q.removeEventListener('change', on));
+  }, []);
+  return l;
+}
+
+function load(html: string): Schedule {
+  const s = parsePmt(html);
+  if (!s.people.length) throw new PmtParseError('Sem pessoas');
+  return s;
+}
+
+export function App() {
+  const [schedule, setSchedule] = useState<Schedule | null>(() => {
+    const html = localStorage.getItem(KEY_HTML);
+    if (!html) return null;
+    try { return load(html); } catch { return null; }
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [me, setMe] = useState<number | null>(() => {
+    const name = localStorage.getItem(KEY_ME);
+    const i = schedule && name ? schedule.people.findIndex((p) => p.name === name) : -1;
+    return i >= 0 ? i : null;
+  });
+
+  const onFile = async (f: File) => {
+    try {
+      const html = await f.text();
+      const s = load(html);
+      try { localStorage.setItem(KEY_HTML, html); } catch { /* storage full: keep it in memory only */ }
+      setSchedule(s);
+      setError(null);
+      const name = localStorage.getItem(KEY_ME);
+      const i = name ? s.people.findIndex((p) => p.name === name) : -1;
+      setMe(i >= 0 ? i : null);
+    } catch {
+      setError('Este ficheiro não parece uma escala do PMT. Exporta a escala em Excel e carrega esse ficheiro.');
+    }
+  };
+
+  if (!schedule) return <UploadScreen onFile={onFile} error={error} />;
+  if (me === null) {
+    return (
+      <NameScreen
+        schedule={schedule}
+        onBack={() => { localStorage.removeItem(KEY_HTML); setSchedule(null); }}
+        onPick={(i) => { localStorage.setItem(KEY_ME, schedule.people[i].name); setMe(i); }}
+      />
+    );
+  }
+  return (
+    <Main
+      key={schedule.month.number + '-' + me}
+      schedule={schedule}
+      me={me}
+      onChangePerson={() => { localStorage.removeItem(KEY_ME); setMe(null); }}
+      onNewFile={() => { localStorage.removeItem(KEY_HTML); setSchedule(null); }}
+    />
+  );
+}
+
+const FAMILY_NAME: Record<Family, string> = { M: 'manhã', T: 'tarde', N: 'noite', MT: 'dia todo' };
+
+function Main({ schedule, me, onChangePerson, onNewFile }: { schedule: Schedule; me: number; onChangePerson: () => void; onNewFile: () => void }) {
+  const layout = useLayout();
+  const ctx = useMemo(() => buildCtx(schedule), [schedule]);
+  const person = ctx.people[me];
+
+  const [day, setDay] = useState<number | null>(null);
+  const [action, setAction] = useState<Action>('largar');
+  const [unit, setUnit] = useState<Unit | null>(null);
+  const [family, setFamily] = useState<Family | null>(null);
+  const [days, setDays] = useState<Set<number> | null>(null);
+  const [tab, setTab] = useState<Mode>('direta');
+  const [chosen, setChosen] = useState<Mode | null>(null);
+  const [showResults, setShowResults] = useState(false);
+
+  const pickDay = (d: number) => {
+    if (d === day && layout === 'phone') return;
+    const units = unitsOn(person, d);
+    const wants = wantable(person, d);
+    setDay(d);
+    setAction(units.length ? 'largar' : 'quero');
+    setUnit(units.length === 1 ? units[0] : null);
+    setFamily(wants.length === 1 ? wants[0] : null);
+    setDays(null);
+    setChosen(null);
+  };
+
+  const req: Request | null = useMemo(() => {
+    if (day === null) return null;
+    if (action === 'largar') return unit ? { kind: 'largar', me, unit, days: days ?? undefined } : null;
+    return family ? { kind: 'quero', me, day, family, days: days ?? undefined } : null;
+  }, [day, action, unit, family, days, me]);
+
+  const results = useMemo(() => (req ? search(ctx, req) : null), [ctx, req]);
+  const counts = results ? { direta: results.direta.length, indireta: results.indireta.length, hardcore: results.hardcore.length } : null;
+
+  const onMode = (m: Mode) => {
+    setTab(m);
+    setChosen(m);
+    if (layout === 'phone') setShowResults(true);
+  };
+
+  const fam = action === 'largar' ? unit?.family : family;
+  const head = {
+    title: day ? dayLong(schedule, day) : 'Resultados',
+    sub: day && fam ? `${action === 'largar' ? 'Largar' : 'Quero'} ${FAMILY_NAME[fam]}` : '',
+    sw: fam ? famSw[fam] : { cls: 'off', text: '—' },
+  };
+
+  const personChip = (
+    <button class="chip-btn" onClick={onChangePerson} aria-label="Mudar pessoa">
+      <span class="avatar me">{initials(person.name)}</span>
+      {prettyName(person.name).split(' ')[0]} {layout === 'desktop' ? prettyName(person.name).split(' ').slice(1).join(' ') : ''}
+    </button>
+  );
+
+  const panel = day !== null && (
+    <Panel
+      schedule={schedule}
+      me={person}
+      day={day}
+      action={action}
+      setAction={(a) => { setAction(a); setChosen(null); }}
+      unit={unit}
+      setUnit={setUnit}
+      family={family}
+      setFamily={setFamily}
+      mode={layout === 'phone' ? null : chosen ?? (results ? tab : null)}
+      onMode={onMode}
+      counts={counts}
+      days={days}
+      setDays={setDays}
+      rail={layout === 'desktop'}
+    />
+  );
+
+  const newFile = (
+    <button class="ghost dashed" onClick={onNewFile}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}><Upload size={18} />Carregar outra escala</span>
+    </button>
+  );
+
+  return (
+    <div class="app">
+      {layout !== 'desktop' && (
+        <header class="top">
+          {layout === 'tablet' ? <Brand /> : personChip}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {layout === 'tablet' && personChip}
+            <button class="icon-btn" aria-label="Carregar outra escala" onClick={onNewFile}><Upload /></button>
+          </div>
+        </header>
+      )}
+
+      {layout === 'desktop' && (
+        <aside class="rail">
+          <Brand />
+          {personChip}
+          {panel || <p class="muted">Toca num dia para largar um turno, ou para pedir um.</p>}
+          <div style={{ marginTop: 'auto' }}>{newFile}</div>
+        </aside>
+      )}
+
+      <section class="calwrap">
+        <div class="calhead">
+          <h1>{layout === 'phone' ? 'Que dia queres mudar?' : `${schedule.month.name} ${schedule.year}`}</h1>
+          <div class="legend">
+            <span><i style={{ background: 'var(--m)' }} />Manhã</span>
+            <span><i style={{ background: 'var(--t)' }} />Tarde</span>
+            <span><i style={{ background: 'var(--n)' }} />Noite</span>
+            <span><i style={{ border: '1.5px dashed var(--dash)' }} />Folga</span>
+          </div>
+        </div>
+        {layout === 'phone' && <p class="muted">{schedule.month.name} {schedule.year}</p>}
+        <Calendar schedule={schedule} cells={person.cells} selected={day} long={layout === 'desktop'} onPick={pickDay} />
+        {layout === 'tablet' && panel && <div class="sheet panel-card">{panel}</div>}
+        {layout === 'tablet' && !panel && <p class="muted">Toca num dia para largar um turno, ou para pedir um.</p>}
+      </section>
+
+      {layout === 'phone' && panel && !showResults && (
+        <>
+          <div class="scrim" onClick={() => setDay(null)} />
+          <div class="sheet" role="dialog" aria-label="Escolher turno e modo">{panel}</div>
+        </>
+      )}
+
+      {layout === 'phone' && showResults && (
+        <div class="resview">
+          <ResultsView focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={setTab} onBack={() => setShowResults(false)} />
+        </div>
+      )}
+
+      {layout !== 'phone' && (
+        <section class="results" aria-label="Resultados">
+          <ResultsView focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={(m) => { setTab(m); setChosen(m); }} />
+        </section>
+      )}
+    </div>
+  );
+}
