@@ -107,6 +107,8 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
   const [tab, setTab] = useState<Mode>('direta');
   const [chosen, setChosen] = useState<Mode | null>(null);
   const [showResults, setShowResults] = useState(false);
+  /** Phone: the bottom panel for the selected day. Closed after coming back from results, so the calendar shows. */
+  const [sheet, setSheet] = useState(false);
 
   const pickDay = (d: number) => {
     // Tapping the selected day again clears the selection.
@@ -114,6 +116,7 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
     const units = unitsOn(person, d);
     const wants = wantable(person, d);
     setDay(d);
+    setSheet(true);
     setAction(units.length ? 'largar' : 'quero');
     setUnit(units.length === 1 ? units[0] : null);
     setFamily(wants.length === 1 ? wants[0] : null);
@@ -228,12 +231,15 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
         )}
         <Calendar schedule={schedule} cells={preview && showAfter ? preview.cells : person.cells} selected={day} highlight={changed} long={layout === 'desktop'} onPick={pickDay} />
         {preview && <p class="muted" style={{ fontSize: '14px' }}>Com contorno: os teus dias que mudam com a troca aberta.</p>}
+        {layout === 'phone' && day !== null && !sheet && results && (
+          <button class="primary" onClick={() => setShowResults(true)}>Ver trocas de {dayLong(schedule, day).toLowerCase()}</button>
+        )}
         {layout === 'tablet' && panel && <div class="sheet panel-card">{panel}</div>}
         {layout === 'tablet' && !panel && <p class="muted">Toca num dia para largar um turno, ou para pedir um.</p>}
         {layout !== 'desktop' && <div style={{ display: 'flex', justifyContent: 'center' }}><Coffee /></div>}
       </section>
 
-      {layout === 'phone' && panel && !showResults && (
+      {layout === 'phone' && panel && sheet && !showResults && (
         <>
           <div class="scrim" onClick={() => setDay(null)} />
           <div class="sheet" role="dialog" aria-label="Escolher turno e modo">{panel}</div>
@@ -242,7 +248,7 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
 
       {layout === 'phone' && showResults && (
         <div class="resview">
-          <ResultsView onOpen={setOpenP} focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={setTab} onBack={() => setShowResults(false)} />
+          <ResultsView onOpen={setOpenP} focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={setTab} onBack={() => { setShowResults(false); setSheet(false); }} />
         </div>
       )}
 
