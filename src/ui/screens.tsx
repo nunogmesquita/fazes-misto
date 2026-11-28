@@ -15,11 +15,13 @@ export function Coffee() {
   );
 }
 
-export function Brand() {
-  return <div class="brand"><Logo />Fazes misto?</div>;
+/** The logo; with `onHome` it is a button back to the first screen. */
+export function Brand({ onHome }: { onHome?: () => void }) {
+  if (!onHome) return <div class="brand"><Logo />Fazes misto?</div>;
+  return <button class="brand" onClick={onHome} aria-label="Fazes misto? — voltar ao início"><Logo />Fazes misto?</button>;
 }
 
-export function UploadScreen({ onFile, error }: { onFile: (f: File) => void; error: string | null }) {
+export function UploadScreen({ onFile, error, saved }: { onFile: (f: File) => void; error: string | null; saved?: { label: string; onContinue: () => void } }) {
   const [over, setOver] = useState(false);
   return (
     <main class="solo">
@@ -50,6 +52,9 @@ export function UploadScreen({ onFile, error }: { onFile: (f: File) => void; err
           />
         </label>
         {error && <p class="error" role="alert">{error}</p>}
+        {saved && (
+          <button class="primary" onClick={saved.onContinue}>Continuar com {saved.label}</button>
+        )}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: 'auto' }}>
         <p class="privacy" style={{ marginTop: 0 }}><Lock />A escala fica só neste aparelho.</p>

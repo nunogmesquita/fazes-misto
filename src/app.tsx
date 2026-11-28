@@ -42,6 +42,8 @@ export function App() {
     try { return load(html); } catch { return null; }
   });
   const [error, setError] = useState<string | null>(null);
+  /** Back on the first screen via the logo, keeping the loaded schedule to continue with. */
+  const [home, setHome] = useState(false);
   const [me, setMe] = useState<number | null>(() => {
     const name = localStorage.getItem(KEY_ME);
     const i = schedule && name ? schedule.people.findIndex((p) => p.name === name) : -1;
@@ -55,6 +57,7 @@ export function App() {
       try { localStorage.setItem(KEY_HTML, html); } catch { /* storage full: keep it in memory only */ }
       setSchedule(s);
       setError(null);
+      setHome(false);
       const name = localStorage.getItem(KEY_ME);
       const i = name ? s.people.findIndex((p) => p.name === name) : -1;
       setMe(i >= 0 ? i : null);
@@ -63,7 +66,10 @@ export function App() {
     }
   };
 
-  if (!schedule) return <UploadScreen onFile={onFile} error={error} />;
+  if (!schedule || home) {
+    const saved = schedule ? { label: `a escala de ${schedule.month.name.toLowerCase()}`, onContinue: () => setHome(false) } : undefined;
+    return <UploadScreen onFile={onFile} error={error} saved={saved} />;
+  }
   if (me === null) {
     return (
       <NameScreen
@@ -80,13 +86,14 @@ export function App() {
       me={me}
       onChangePerson={() => { localStorage.removeItem(KEY_ME); setMe(null); }}
       onNewFile={() => { localStorage.removeItem(KEY_HTML); setSchedule(null); }}
+      onHome={() => { setHome(true); window.scrollTo(0, 0); }}
     />
   );
 }
 
 const FAMILY_NAME: Record<Family, string> = { M: 'manhã', T: 'tarde', N: 'noite', MT: 'dia todo' };
 
-function Main({ schedule, me, onChangePerson, onNewFile }: { schedule: Schedule; me: number; onChangePerson: () => void; onNewFile: () => void }) {
+function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: Schedule; me: number; onChangePerson: () => void; onNewFile: () => void; onHome: () => void }) {
   const layout = useLayout();
   const ctx = useMemo(() => buildCtx(schedule), [schedule]);
   const person = ctx.people[me];
@@ -171,7 +178,7 @@ function Main({ schedule, me, onChangePerson, onNewFile }: { schedule: Schedule;
     <div class="app">
       {layout !== 'desktop' && (
         <header class="top">
-          {layout === 'tablet' ? <Brand /> : personChip}
+          {layout === 'tablet' ? <Brand onHome={onHome} /> : personChip}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             {layout === 'tablet' && personChip}
             <button class="icon-btn" aria-label="Carregar outra escala" onClick={onNewFile}><Upload /></button>
@@ -181,7 +188,7 @@ function Main({ schedule, me, onChangePerson, onNewFile }: { schedule: Schedule;
 
       {layout === 'desktop' && (
         <aside class="rail">
-          <Brand />
+          <Brand onHome={onHome} />
           {personChip}
           {panel || <p class="muted">Toca num dia para largar um turno, ou para pedir um.</p>}
           <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>{newFile}<Coffee /></div>
