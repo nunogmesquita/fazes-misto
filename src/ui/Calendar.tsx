@@ -13,7 +13,8 @@ interface Props {
   selected: number | null;
   highlight?: Set<number>;
   long?: boolean;
-  onPick: (day: number) => void;
+  /** Leave out for a read-only calendar. */
+  onPick?: (day: number) => void;
 }
 
 export function Calendar({ schedule, cells, selected, highlight, long, onPick }: Props) {
@@ -21,7 +22,7 @@ export function Calendar({ schedule, cells, selected, highlight, long, onPick }:
   const lead = (schedule.days[0].weekday + 6) % 7;
   const total = Math.ceil((lead + cells.length) / 7) * 7;
   return (
-    <div class="cal" role="grid" aria-label={`Escala de ${schedule.month.name}`}>
+    <div class={`cal${onPick ? '' : ' ro'}`} role="grid" aria-label={`Escala de ${schedule.month.name}`}>
       {(long ? WD_LONG : WD).map((w, i) => <div class="wd" key={'w' + i} aria-hidden="true">{w}</div>)}
       {Array.from({ length: total }, (_, k) => {
         const d = k - lead + 1;
@@ -37,9 +38,10 @@ export function Calendar({ schedule, cells, selected, highlight, long, onPick }:
             key={k}
             class={cls}
             disabled={l.away}
+            tabIndex={onPick ? undefined : -1}
             aria-pressed={selected === d}
             aria-label={`${WD_NAME[day.weekday]} ${d}${hol ? `, feriado: ${hol}` : ''}. ${what}`}
-            onClick={() => onPick(d)}
+            onClick={onPick && (() => onPick(d))}
           >
             <span class="d">{d}</span>
             <span class="lower"><span class="c">{l.label}</span></span>

@@ -6,7 +6,8 @@ import { type Ctx, check } from '../engine/rules';
 import type { Proposal, Results as R } from '../engine/search';
 import { dayShort, firstName, initials, message, shortName } from '../engine/text';
 import { cellSw, famSw } from './cells';
-import { Arrow, Back, Check, Chevron, Copy } from './icons';
+import { PersonSchedule } from './PersonSchedule';
+import { Arrow, Back, Calendar as CalIcon, Check, Chevron, Copy } from './icons';
 import type { Mode } from './Panel';
 
 type Focus = 'give' | 'get';
@@ -85,6 +86,7 @@ function BeforeAfter({ ctx, p, me }: { ctx: Ctx; p: Proposal; me: number }) {
 function Card({ ctx, p, me, open, onToggle, focus }: { ctx: Ctx; p: Proposal; me: number; open: boolean; onToggle: () => void; focus: Focus }) {
   const s = ctx.schedule;
   const [copied, setCopied] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const mine = p.moves.find((m) => m.from === me);
   const back = p.moves.find((m) => m.to === me);
   const others = [...new Set(p.moves.flatMap((m) => [m.from, m.to]).filter((x) => x !== me))];
@@ -137,6 +139,10 @@ function Card({ ctx, p, me, open, onToggle, focus }: { ctx: Ctx; p: Proposal; me
             </div>
           )}
           <BeforeAfter ctx={ctx} p={p} me={me} />
+          <button class="ghost" onClick={() => setViewing(true)}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}><CalIcon />{others.length === 1 ? `Ver escala completa de ${firstName(s.people[others[0]].name)}` : 'Ver escalas completas'}</span>
+          </button>
+          {viewing && <PersonSchedule ctx={ctx} p={p} me={me} start={others[0]} onClose={() => setViewing(false)} />}
           <button class="primary" onClick={() => copy(message(s, p, me, focus)).then(() => setCopied(true))}>
             {copied ? <><Check />Copiado</> : <><Copy />Copiar mensagem</>}
           </button>
