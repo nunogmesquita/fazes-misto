@@ -10,6 +10,6 @@ rm -rf .git
 git init -q -b gh-pages
 git add -A
 git commit -q -m "Deploy $(git -C .. rev-parse --short HEAD)"
-git push -f -q "$remote" gh-pages
+git -c credential.helper= -c credential.helper="!gh auth git-credential" push -f -q "$remote" gh-pages
 rm -rf .git
 echo "Published to gh-pages."
