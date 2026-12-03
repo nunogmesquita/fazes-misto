@@ -158,6 +158,9 @@ export function Panel(p: Props) {
       {picking && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div class="daypick">
+            {/* Monday-first, like the main calendar. */}
+            {['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((w, i) => <div class="wd" key={'w' + i} aria-hidden="true">{w}</div>)}
+            {Array.from({ length: (p.schedule.days[0].weekday + 6) % 7 }, (_, i) => <span key={'b' + i} />)}
             {p.schedule.days.map((d) => {
               const on = p.days ? p.days.has(d.d) : false;
               return (
