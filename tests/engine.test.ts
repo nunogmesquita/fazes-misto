@@ -95,11 +95,10 @@ describe('search on the real (anonymised) December', () => {
     expect(r.direta.length).toBeGreaterThan(0);
     for (const p of r.direta) {
       expect(p.moves).toHaveLength(2);
-      expect(p.relax).toEqual([]);
       const give = p.moves.find((m) => m.from === me)!;
       expect(give.unit.day).toBe(17);
     }
-    expect(r.favores.length).toBeGreaterThan(0);
+    expect(r.dever.length).toBeGreaterThan(0);
   });
 
   it('finds chains of 3+ people where everyone keeps the same number of shifts', () => {
@@ -114,9 +113,23 @@ describe('search on the real (anonymised) December', () => {
     }
   });
 
-  it('Hardcore results all carry at least one relaxation', () => {
+  it('never offers a swap that bends a rule (new misto or short rest) for anyone', () => {
     const r = search(ctx, { kind: 'largar', me, unit: m17 }, { budgetMs: 2000 });
-    for (const p of r.hardcore) expect(p.relax.length).toBeGreaterThan(0);
+    for (const p of [...r.direta, ...r.indireta, ...r.dever]) {
+      const people = new Set(p.moves.flatMap((m) => [m.from, m.to]));
+      for (const i of people) {
+        const v = check(ctx, ctx.people[i], p.moves.filter((m) => m.from === i).map((m) => m.unit), p.moves.filter((m) => m.to === i).map((m) => m.unit));
+        expect(v).toMatchObject({ ok: true, relax: [] });
+      }
+    }
+  });
+
+  it('only keeps proposals with the chosen colleagues', () => {
+    const all = search(ctx, { kind: 'largar', me, unit: m17 }, { budgetMs: 1000 });
+    const pick = all.direta[0].moves.find((m) => m.to !== me)!.to;
+    const r = search(ctx, { kind: 'largar', me, unit: m17, with: new Set([pick]) }, { budgetMs: 1000 });
+    expect(r.direta.length).toBeGreaterThan(0);
+    for (const p of [...r.direta, ...r.indireta, ...r.dever]) expect(p.moves.some((m) => m.from === pick || m.to === pick)).toBe(true);
   });
 
   it('respects "dias que aceito"', () => {
@@ -127,7 +140,7 @@ describe('search on the real (anonymised) December', () => {
   it('"Quero": wanting the M of day 12 (she has T59) finds a same-day swap', () => {
     expect(real.people[me].cells[11]).toEqual(['T59']);
     const r = search(ctx, { kind: 'quero', me, day: 12, family: 'M' }, { budgetMs: 1500 });
-    const all = [...r.direta, ...r.indireta, ...r.hardcore];
+    const all = [...r.direta, ...r.indireta, ...r.dever];
     expect(all.length).toBeGreaterThan(0);
     for (const p of all) {
       const got = p.moves.find((m) => m.to === me)!;
@@ -139,7 +152,7 @@ describe('search on the real (anonymised) December', () => {
   it('writes a readable PT-PT message', () => {
     const r = search(ctx, { kind: 'largar', me, unit: m17 }, { budgetMs: 200 });
     expect(message(real, r.direta[0], me)).toMatch(/^Olá \S+! Preciso de uma troca tua\. Consegues fazer-me a M de qui 17 e eu faço a tua M de \S+ \d+\? Obrigada!$/);
-    expect(message(real, r.favores[0], me)).toMatch(/^Olá \S+! Preciso de um favor teu\. Consegues fazer-me a M de qui 17\? Obrigada!$/);
+    expect(message(real, r.dever[0], me)).toMatch(/^Olá \S+! Preciso de um favor teu\. Consegues fazer-me a M de qui 17\? Obrigada!$/);
     expect(message(real, r.indireta[0], me)).toMatch(/^Olá! Preciso de uma troca e só dá se for entre nós 3:\n• M de qui 17: Eu → /);
   });
 
@@ -147,7 +160,7 @@ describe('search on the real (anonymised) December', () => {
     const r = search(ctx, { kind: 'quero', me, day: 12, family: 'M' }, { budgetMs: 200 });
     const same = r.direta.find((p) => p.moves.every((m) => m.unit.day === 12))!;
     expect(message(real, same, me, 'give')).toMatch(/^Olá \S+! Preciso de uma troca tua\. Consegues dar-me a tua M de sáb 12 e eu faço-te a minha T nesse dia\? Obrigada!$/);
-    const fav = r.hardcore.find((p) => p.kind === 'favor');
+    const fav = r.dever[0];
     if (fav) expect(message(real, fav, me, 'give')).toMatch(/^Olá \S+! Se te der jeito, posso fazer a tua M de sáb 12\. Queres\? Obrigada!$/);
   });
 });
@@ -166,7 +179,7 @@ describe('weekend and holiday preference', () => {
   it('dropping a Saturday shift lists weekend/holiday exchanges before weekdays, in every tab', () => {
     const unit = ctx.people[me].units.find((u) => real.days[u.day - 1].kind === 'sat')!;
     const r = search(ctx, { kind: 'largar', me, unit }, { budgetMs: 1500 });
-    for (const list of [r.direta, r.indireta, r.hardcore]) {
+    for (const list of [r.direta, r.indireta]) {
       const flags = list.filter((p) => p.kind !== 'favor').map((p) => rest(p.moves.find((m) => m.to === me)!.unit.day) && p.moves.find((m) => m.to === me)!.unit.day !== unit.day);
       const firstWeekday = flags.indexOf(false);
       if (firstWeekday >= 0) expect(flags.slice(firstWeekday)).not.toContain(true);
@@ -174,10 +187,27 @@ describe('weekend and holiday preference', () => {
     expect(r.direta[0].similar).toBe(true);
   });
 
-  it('weekday requests are not affected', () => {
+  it('weekday requests list chains where everyone swaps weekday for weekday first', () => {
     const unit = ctx.people[me].units.find((u) => u.family === 'M' && u.day === 17)!;
-    const r = search(ctx, { kind: 'largar', me, unit }, { budgetMs: 200 });
-    expect(r.direta.every((p) => p.similar === null)).toBe(true);
+    const r = search(ctx, { kind: 'largar', me, unit }, { budgetMs: 1500 });
+    for (const list of [r.direta, r.indireta]) {
+      const flags = list.map((p) => p.similar);
+      const firstMixed = flags.indexOf(false);
+      if (firstMixed >= 0) expect(flags.slice(firstMixed)).not.toContain(true);
+      // "Similar" means every person gets a weekday back for a weekday.
+      for (const p of list.filter((x) => x.similar)) {
+        for (const give of p.moves) expect(rest(p.moves.find((m) => m.to === give.from)!.unit.day)).toBe(rest(give.unit.day));
+      }
+    }
+    expect(r.indireta[0].similar).toBe(true);
+  });
+
+  it('"não quero trabalhar nesse dia" drops swaps that give her another shift that day', () => {
+    const unit = ctx.people[me].units.find((u) => u.family === 'M' && u.day === 17)!;
+    const has = (dayOff: boolean) => search(ctx, { kind: 'largar', me, unit, dayOff }, { budgetMs: 300 }).direta
+      .some((p) => p.moves.some((m) => m.to === me && m.unit.parts.some((x) => x.day === 17)));
+    expect(has(false)).toBe(true);
+    expect(has(true)).toBe(false);
   });
 });
 
@@ -190,7 +220,15 @@ describe('past days', () => {
     expect(c.people.flatMap((p) => p.units).every((u) => u.day >= 14)).toBe(true);
     const unit = c.people[me].units.find((u) => u.family === 'M' && u.day === 17)!;
     const r = search(c, { kind: 'largar', me, unit }, { budgetMs: 300 });
-    for (const p of [...r.direta, ...r.indireta, ...r.hardcore]) for (const m of p.moves) expect(m.unit.day).toBeGreaterThanOrEqual(14);
+    for (const p of [...r.direta, ...r.indireta, ...r.dever]) for (const m of p.moves) expect(m.unit.day).toBeGreaterThanOrEqual(14);
+  });
+
+  it('drops shifts that started or start within the hour', () => {
+    const m14 = (c: ReturnType<typeof buildCtx>) => c.people.some((p) => p.units.some((u) => u.family === 'M' && u.day === 14));
+    expect(m14(buildCtx(real, { today: new Date(2026, 11, 14, 6, 59) }))).toBe(true);
+    expect(m14(buildCtx(real, { today: new Date(2026, 11, 14, 7, 30) }))).toBe(false);
+    const late = buildCtx(real, { today: new Date(2026, 11, 14, 7, 30) });
+    expect(late.people.some((p) => p.units.some((u) => u.family === 'T' && u.day === 14))).toBe(true);
   });
 
   it('keeps the whole month before it starts and nothing after it ends', () => {

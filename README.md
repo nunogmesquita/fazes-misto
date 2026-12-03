@@ -8,8 +8,10 @@ Encontra com quem trocar um turno, a partir da escala mensal exportada do PMT (a
 4. Escolhe o modo:
    - **Direta** — troca com uma colega, mesmo tipo de turno (ou turnos diferentes no mesmo dia).
    - **Indireta** — troca em cadeia de 3 a 5 pessoas; toda a gente fica com o mesmo número de turnos.
-   - **Hardcore** — mistos para colegas, descanso curto, ou fazer o turno sem troca.
-5. Copia a mensagem e envia.
+   - **Ficar a dever** — uma colega faz o teu turno (ou tu o dela) sem troca.
+5. Copia a mensagem e envia. Se a colega disser que não, fecha a tentativa (só essa, ou todas com essa colega); fica guardado no aparelho e podes mostrar de novo.
+
+Filtros do dia: **Dias que aceito em troca** (com «Todos» para depois tirares os que não podes), **Trocar com…** (uma ou mais colegas) e, ao largar, **Não quero trabalhar nesse dia** (sem trocas que te deixem outro turno nesse dia).
 
 Duas opções definem o que tu aceitas (começam desligadas e ficam guardadas no aparelho):
 
@@ -18,14 +20,15 @@ Duas opções definem o que tu aceitas (começam desligadas e ficam guardadas no
 
 ## Regras usadas
 
-- Turnos de dias anteriores a hoje não se trocam, nem os teus nem os de colegas.
+- Só se trocam turnos que ainda não começaram, com pelo menos 1 hora de antecedência — os teus e os de colegas.
 - Quem chefia fica de fora: «ENF. GESTOR» na página, ou «Horário elaborado por …» no relatório.
 - Uma noite é S6 (21–24) + N8 do dia seguinte (00–08:30) e troca-se sempre inteira.
 - M e M2 contam como manhã; T59 como tarde; M T64 é um misto e pode largar-se a manhã, a tarde ou o dia todo. MT22 não se troca.
 - Ninguém trabalha em férias, baixa, licenças, exames ou comissão de serviço (Fe, Ap, LPp, LIp, Ex, VEx, CGS). Feriado, DC e DS contam como folga.
 - Ninguém recebe um tipo de turno que não faz no mês (ex.: quem não faz noites não recebe noites).
 - Horários especiais da escala (ex.: só dias úteis 08–20) são respeitados.
-- Fora do Hardcore: pelo menos 10h30 de descanso entre turnos e nenhum misto novo (salvo os turnos duplos que tu aceitares).
+- Pelo menos 10h30 de descanso entre turnos e nenhum misto novo, para toda a gente (salvo os turnos duplos que tu aceitares).
+- Primeiro aparecem as trocas em que todos trocam igual por igual: fim de semana/feriado por fim de semana/feriado, dia útil por dia útil.
 
 ### Cores das células
 

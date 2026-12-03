@@ -100,6 +100,11 @@ export interface Interval {
 
 export type ShiftTimes = Map<string, { start: number; end: number }>;
 
+/** When the unit starts, in minutes from the start of day 1. */
+export function unitStart(u: Unit, times: ShiftTimes): number {
+  return Math.min(...u.parts.map((p) => (p.day - 1) * 1440 + (times.get(p.code)?.start ?? 0)));
+}
+
 export function shiftTimes(s: Schedule): ShiftTimes {
   const m: ShiftTimes = new Map();
   const add = (d: ShiftDef) => m.set(d.code, { start: toMinutes(d.start), end: toMinutes(d.end) });

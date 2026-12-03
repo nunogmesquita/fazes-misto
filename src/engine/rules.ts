@@ -3,10 +3,10 @@ import { toMinutes } from '../parse/pmt';
 import {
   type Family, type ShiftTimes, type Unit,
   M_CODES, OFF_CODES, T_CODES, LOCKED_CODES,
-  familiesWorked, intervals, normalise, putIn, shiftTimes, takeOut, unitsOf,
+  familiesWorked, intervals, normalise, putIn, shiftTimes, takeOut, unitStart, unitsOf,
 } from './model';
 
-/** Minimum rest between shifts outside Hardcore: T59 → M next morning (10h30) is the shortest the ward uses. */
+/** Minimum rest between shifts: T59 → M next morning (10h30) is the shortest the ward uses. */
 export const MIN_REST = 630;
 
 export type Relax = 'misto' | 'descanso';
@@ -40,7 +40,15 @@ export interface Ctx {
   weekdays: number[];
   /** First day (1-based) that can still change hands; earlier ones are past. */
   firstDay: number;
+  /**
+   * Earliest start (minutes from the start of day 1) a shift may have to change hands:
+   * now plus one hour. -Infinity when no date was given.
+   */
+  cutoff: number;
 }
+
+/** Shifts starting sooner than this (or already started) cannot change hands. */
+export const START_BUFFER = 60;
 
 const isBlocking = (c: string) =>
   !OFF_CODES.has(c) && !M_CODES.has(c) && !T_CODES.has(c) && !LOCKED_CODES.has(c) && c !== 'S6' && c !== 'N8';
@@ -58,6 +66,13 @@ function dayOne(schedule: Schedule, today: Date) {
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
   const i = schedule.days.findIndex((d) => new Date(schedule.year, schedule.month.number - 1, d.d).getTime() >= start);
   return i < 0 ? schedule.days.length + 1 : i + 1;
+}
+
+/** Minutes from the start of day 1 of this schedule until `now` (negative before the month). */
+function minutesIn(schedule: Schedule, now: Date) {
+  const day1 = new Date(schedule.year, schedule.month.number - 1, 1).getTime();
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  return Math.round((midnight - day1) / 86400000) * 1440 + now.getHours() * 60 + now.getMinutes();
 }
 
 function stats(cells: string[][], times: ShiftTimes) {
@@ -86,6 +101,7 @@ export interface CtxOptions {
 export function buildCtx(schedule: Schedule, opts: CtxOptions = {}): Ctx {
   const firstDay = opts.today ? dayOne(schedule, opts.today) : 1;
   const times = shiftTimes(schedule);
+  const cutoff = opts.today ? minutesIn(schedule, opts.today) + START_BUFFER : -Infinity;
   const people = schedule.people.map((p, i): PersonCtx => {
     const r = schedule.restrictions.find((x) => x.mec === p.mec && x.windows);
     const s = stats(p.cells, times);
@@ -95,14 +111,14 @@ export function buildCtx(schedule: Schedule, opts: CtxOptions = {}): Ctx {
       cells: p.cells,
       marks: p.marks ?? [],
       notes: p.notes ?? [],
-      units: unitsOf(p.cells).filter((u) => u.day >= firstDay && !u.parts.some((x) => p.marks?.[x.day - 1])),
+      units: unitsOf(p.cells).filter((u) => u.day >= firstDay && unitStart(u, times) >= cutoff && !u.parts.some((x) => p.marks?.[x.day - 1])),
       prefs: i === opts.me ? opts.prefs : undefined,
       families: familiesWorked(p.cells),
       windows: r?.windows ?? null,
       base: { mistos: s.mistos, shortGaps: s.shortGaps, morningNights: s.morningNights },
     };
   });
-  return { schedule, times, people, weekdays: schedule.days.map((d) => d.weekday), firstDay };
+  return { schedule, times, people, weekdays: schedule.days.map((d) => d.weekday), firstDay, cutoff };
 }
 
 /**

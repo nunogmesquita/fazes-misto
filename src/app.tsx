@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { parsePmt, PmtParseError } from './parse/pmt';
 import type { Schedule } from './parse/types';
-import type { Family, Unit } from './engine/model';
+import { type Family, type Unit, unitKey } from './engine/model';
 import { buildCtx, type Prefs } from './engine/rules';
 import { search, type Proposal, type Request } from './engine/search';
 import { check } from './engine/rules';
@@ -9,6 +9,7 @@ import { dayLong, initials, prettyName } from './engine/text';
 import { Calendar } from './ui/Calendar';
 import { famSw } from './ui/cells';
 import { Upload } from './ui/icons';
+import type { Proposal as P } from './engine/search';
 import { type Action, type Mode, Panel, unitsOn, wantable } from './ui/Panel';
 import { ResultsView } from './ui/Results';
 import { Brand, Coffee, NameScreen, UploadScreen } from './ui/screens';
@@ -16,6 +17,27 @@ import { Brand, Coffee, NameScreen, UploadScreen } from './ui/screens';
 const KEY_HTML = 'fazes-misto:escala';
 const KEY_ME = 'fazes-misto:nome';
 const KEY_PREFS = 'fazes-misto:preferencias';
+const KEY_CLOSED = 'fazes-misto:fechadas';
+
+/** Attempts closed per request ("they said no"): single proposals, or everyone with a colleague. */
+type Closed = Record<string, { ids: string[]; people: number[] }>;
+
+function loadClosed(key: string): Closed {
+  try {
+    const all = JSON.parse(localStorage.getItem(KEY_CLOSED) ?? '{}');
+    return all[key] ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function saveClosed(key: string, c: Closed) {
+  try {
+    const all = JSON.parse(localStorage.getItem(KEY_CLOSED) ?? '{}');
+    all[key] = c;
+    localStorage.setItem(KEY_CLOSED, JSON.stringify(all));
+  } catch { /* keep in memory only */ }
+}
 
 function loadPrefs(): Prefs {
   try {
@@ -119,6 +141,12 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
   const [unit, setUnit] = useState<Unit | null>(null);
   const [family, setFamily] = useState<Family | null>(null);
   const [days, setDays] = useState<Set<number> | null>(null);
+  const [dayOff, setDayOff] = useState(false);
+  const [colleagues, setColleagues] = useState<Set<number> | null>(null);
+  // Closed attempts are kept per month and person, on this device.
+  const closedKey = `${schedule.year}-${schedule.month.number}:${person.name}`;
+  const [closed, setClosedState] = useState<Closed>(() => loadClosed(closedKey));
+  const setClosed = (c: Closed) => { saveClosed(closedKey, c); setClosedState(c); };
   const [tab, setTab] = useState<Mode>('direta');
   const [chosen, setChosen] = useState<Mode | null>(null);
   const [showResults, setShowResults] = useState(false);
@@ -129,36 +157,56 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
     // Tapping the selected day again clears the selection.
     if (d === day) { setDay(null); setChosen(null); return; }
     const units = unitsOn(person, d);
-    const wants = wantable(person, d);
+    const wants = wantable(ctx, person, d);
     setDay(d);
     setSheet(true);
     setAction(units.length ? 'largar' : 'quero');
     setUnit(units.length === 1 ? units[0] : null);
     setFamily(wants.length === 1 ? wants[0] : null);
     setDays(null);
+    setDayOff(false);
     setChosen(null);
   };
 
   const req: Request | null = useMemo(() => {
     if (day === null) return null;
-    if (action === 'largar') return unit ? { kind: 'largar', me, unit, days: days ?? undefined } : null;
-    return family ? { kind: 'quero', me, day, family, days: days ?? undefined } : null;
-  }, [day, action, unit, family, days, me]);
+    const common = { me, days: days ?? undefined, with: colleagues ?? undefined };
+    if (action === 'largar') return unit ? { kind: 'largar', unit, dayOff, ...common } : null;
+    return family ? { kind: 'quero', day, family, ...common } : null;
+  }, [day, action, unit, family, days, me, dayOff, colleagues]);
 
-  const results = useMemo(() => (req ? search(ctx, req) : null), [ctx, req]);
+  const reqKey = req ? (req.kind === 'largar' ? `L:${unitKey(req.unit)}` : `Q:${req.family}@${req.day}`) : null;
+  const shut = reqKey ? closed[reqKey] : undefined;
+  const found = useMemo(() => (req ? search(ctx, req) : null), [ctx, req]);
+  const results = useMemo(() => {
+    if (!found || !shut) return found;
+    const keep = (p: P) => !shut.ids.includes(p.id) && !p.moves.some((m) => shut.people.includes(m.from) || shut.people.includes(m.to));
+    return { ...found, direta: found.direta.filter(keep), indireta: found.indireta.filter(keep), dever: found.dever.filter(keep) };
+  }, [found, shut]);
+  const onDismiss = (p: P, who: number | null) => {
+    if (!reqKey) return;
+    const c = closed[reqKey] ?? { ids: [], people: [] };
+    setClosed({ ...closed, [reqKey]: who === null ? { ...c, ids: [...c.ids, p.id] } : { ...c, people: [...c.people, who] } });
+  };
+  const onRestore = () => {
+    if (!reqKey) return;
+    const { [reqKey]: _, ...rest } = closed;
+    setClosed(rest);
+  };
+  const closedCount = shut ? shut.ids.length + shut.people.length : 0;
   // Days of my month that the open result card would change.
   const [openP, setOpenP] = useState<Proposal | null>(null);
   const [showAfter, setShowAfter] = useState(true);
   const preview = useMemo(() => {
     // Ignore a card left over from an earlier search (e.g. the phone results screen was closed).
-    if (!openP || !results || ![results.direta, results.favores, results.indireta, results.hardcore].some((l) => l.includes(openP))) return undefined;
+    if (!openP || !results || ![results.direta, results.indireta, results.dever].some((l) => l.includes(openP))) return undefined;
     const v = check(ctx, person, openP.moves.filter((m) => m.from === me).map((m) => m.unit), openP.moves.filter((m) => m.to === me).map((m) => m.unit));
     if (!v.ok) return undefined;
     const days = new Set(v.cells.map((c, i) => (c.join(' ') !== person.cells[i].join(' ') ? i + 1 : 0)).filter(Boolean));
     return days.size ? { days, cells: v.cells } : undefined;
   }, [openP, results, ctx, person, me]);
   const changed = preview?.days;
-  const counts = results ? { direta: results.direta.length, indireta: results.indireta.length, hardcore: results.hardcore.length } : null;
+  const counts = results ? { direta: results.direta.length, indireta: results.indireta.length, dever: results.dever.length } : null;
 
   const onMode = (m: Mode) => {
     setTab(m);
@@ -182,6 +230,7 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
 
   const panel = day !== null && (
     <Panel
+      ctx={ctx}
       schedule={schedule}
       me={person}
       day={day}
@@ -199,14 +248,12 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
       firstDay={ctx.firstDay}
       prefs={prefs}
       setPrefs={changePrefs}
+      dayOff={dayOff}
+      setDayOff={setDayOff}
+      colleagues={colleagues}
+      setColleagues={setColleagues}
       hideModes={layout !== 'phone'}
     />
-  );
-
-  const newFile = (
-    <button class="ghost dashed" onClick={onNewFile}>
-      <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}><Upload size={18} />Carregar outra escala</span>
-    </button>
   );
 
   return (
@@ -226,7 +273,7 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
           <Brand onHome={onHome} />
           {personChip}
           {panel || <p class="muted">Toca num dia para largar um turno, ou para pedir um.</p>}
-          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>{newFile}<Coffee /></div>
+          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}><Coffee /></div>
         </aside>
       )}
 
@@ -267,13 +314,13 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
 
       {layout === 'phone' && showResults && (
         <div class="resview">
-          <ResultsView onOpen={setOpenP} focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={setTab} onBack={() => { setShowResults(false); setSheet(false); }} />
+          <ResultsView onOpen={setOpenP} onDismiss={onDismiss} closed={closedCount} onRestore={onRestore} focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={setTab} onBack={() => { setShowResults(false); setSheet(false); }} />
         </div>
       )}
 
       {layout !== 'phone' && (
         <section class="results" aria-label="Resultados">
-          <ResultsView onOpen={setOpenP} focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={(m) => { setTab(m); setChosen(m); }} />
+          <ResultsView onOpen={setOpenP} onDismiss={onDismiss} closed={closedCount} onRestore={onRestore} focus={action === 'quero' ? 'give' : 'get'} ctx={ctx} me={me} {...head} results={results} tab={tab} setTab={(m) => { setTab(m); setChosen(m); }} />
         </section>
       )}
     </div>

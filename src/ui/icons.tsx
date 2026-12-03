@@ -18,8 +18,12 @@ export const Swap = () => (
 export const Chain = () => (
   <svg {...base} width="26" height="26" viewBox="0 0 24 24" stroke="var(--n)"><circle cx="12" cy="5" r="2" /><circle cx="5" cy="18" r="2" /><circle cx="19" cy="18" r="2" /><path d="M10.8 6.8 6.2 16" /><path d="M7 18h10" /><path d="M17.8 16 13.2 6.8" /></svg>
 );
-export const Bolt = () => (
-  <svg {...base} width="26" height="26" viewBox="0 0 24 24" stroke="var(--n)"><path d="M13 3 5 14h6l-1 7 8-11h-6z" /></svg>
+/** An open hand: someone does you a favour. */
+export const Hand = () => (
+  <svg {...base} width="26" height="26" viewBox="0 0 24 24" stroke="var(--n)"><path d="M18 11V6a2 2 0 0 0-4 0v5" /><path d="M14 10V4a2 2 0 0 0-4 0v6" /><path d="M10 10.5V6a2 2 0 0 0-4 0v8" /><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" /></svg>
+);
+export const Close = () => (
+  <svg {...base} width="20" height="20" viewBox="0 0 24 24" stroke="currentColor"><path d="M6 6l12 12M18 6 6 18" /></svg>
 );
 export const Copy = () => (
   <svg {...base} width="20" height="20" viewBox="0 0 24 24" stroke="currentColor"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>

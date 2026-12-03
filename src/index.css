@@ -235,6 +235,28 @@ button.brand:hover { color: var(--n); }
 .daypick button { min-height: 40px; border-radius: 10px; border: 1.5px solid var(--line); background: var(--surface); font-size: 14px; }
 .daypick button[aria-pressed='true'] { background: var(--n); border-color: var(--n); color: #fff; font-weight: 800; }
 .daypick button:disabled { visibility: hidden; }
+.colleagues { display: flex; flex-direction: column; gap: 8px; }
+.search.small { min-height: 48px; padding: 0 14px; border-width: 1.5px; border-color: var(--line); border-radius: 14px; }
+.search.small:focus-within { border-color: var(--n); }
+.search.small input { font-size: 16px; }
+.suggest { display: flex; flex-direction: column; border: 1.5px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.suggest button { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 12px; border: 0; background: transparent; text-align: left; font-size: 15px; }
+.suggest button + button { border-top: 1px solid var(--line); }
+.suggest button:hover { background: var(--ground); }
+.suggest .avatar { width: 32px; height: 32px; font-size: 12px; }
+.pills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px 0 14px; border-radius: 18px; border: 0; background: var(--n); color: #fff; font-weight: 600; font-size: 14px; }
+.card .close-btn { flex: none; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 18px; background: transparent; color: var(--muted); }
+.card .close-btn:hover { background: var(--ground); color: var(--ink); }
+.card-row { display: flex; align-items: center; padding-right: 8px; }
+.card-row > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 10px 14px; border: 0; background: transparent; text-align: left; border-radius: 18px; }
+.card-row > button:first-child > span:nth-of-type(2) { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.card-row > button:first-child b { font-size: 17px; font-weight: 600; }
+.confirm { position: fixed; inset: 0; z-index: 40; background: rgba(22, 33, 58, .35); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.confirm-box { background: var(--surface); width: min(420px, 100%); border-radius: 24px; padding: 22px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 20px 60px rgba(22, 33, 58, .25); }
+.confirm-box h2 { margin: 0 0 4px; font-size: 20px; }
+.confirm-box .ghost { justify-content: center; }
+.hidden-note { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; }
 .row { display: flex; gap: 8px; }
 .row > * { flex: 1; }
 .link { background: none; border: 0; color: var(--n); font-weight: 600; padding: 8px 0; text-decoration: underline; }

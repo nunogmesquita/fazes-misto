@@ -1,5 +1,5 @@
 import { type Family, type Unit, unitKey } from './model';
-import { type Ctx, type PersonCtx, type Relax, check } from './rules';
+import { type Ctx, type PersonCtx, type Verdict, check } from './rules';
 
 export interface Move {
   from: number;
@@ -13,29 +13,35 @@ export interface Proposal {
   id: string;
   kind: ProposalKind;
   moves: Move[];
-  /** Rule relaxations per person index (only people with at least one). */
-  relax: { person: number; tags: Relax[] }[];
   /** People involved, including the requester. */
   size: number;
   /** Days between the requested day and the day the requester gets/gives in return. */
   dist: number;
   /**
-   * When the requested day is a weekend or holiday: whether the day exchanged for it is one too.
-   * `null` when the requested day is a weekday or there is no exchange day.
+   * Whether everyone in the swap trades like for like: a weekend/holiday for a weekend/holiday,
+   * a weekday for a weekday. `null` when nothing is exchanged (a favour).
    */
   similar: boolean | null;
   score: number;
 }
 
+interface RequestBase {
+  me: number;
+  /** Days she accepts in return (Largar) or gives in return (Quero). */
+  days?: Set<number>;
+  /** Only proposals that include at least one of these colleagues. */
+  with?: Set<number>;
+}
+
 export type Request =
-  | { kind: 'largar'; me: number; unit: Unit; days?: Set<number> }
-  | { kind: 'quero'; me: number; day: number; family: Family; days?: Set<number> };
+  | (RequestBase & { kind: 'largar'; unit: Unit; /** She wants the whole day free: nothing back on that day. */ dayOff?: boolean })
+  | (RequestBase & { kind: 'quero'; day: number; family: Family });
 
 export interface Results {
   direta: Proposal[];
-  favores: Proposal[];
   indireta: Proposal[];
-  hardcore: Proposal[];
+  /** Favours: one person does the other's shift, nothing back ("ficar a dever"). */
+  dever: Proposal[];
   /** True when the chain search ran out of time before trying every 5-person chain. */
   truncated: boolean;
 }
@@ -69,28 +75,39 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
   const seen = new Set<string>();
 
   // Memoised per-person verdicts: the same (person, out, in) pair recurs constantly in chain search.
-  const memo = new Map<string, ReturnType<typeof check>>();
+  // Anything that bends a rule (a new misto, short rest) is not offered at all.
+  const memo = new Map<string, Verdict>();
   const verdict = (p: PersonCtx, outs: Unit[], ins: Unit[]) => {
     const k = `${p.idx}|${outs.map(unitKey).join(',')}|${ins.map(unitKey).join(',')}`;
     let v = memo.get(k);
-    if (!v) { v = check(ctx, p, outs, ins); memo.set(k, v); }
-    return v;
+    if (!v) {
+      v = check(ctx, p, outs, ins);
+      if (v.ok && v.relax.length) v = { ok: false, why: 'relax' };
+      memo.set(k, v);
+    }
+    return v.ok;
   };
+  const withOk = (i: number) => !req.with || req.with.has(i);
 
   const restDay = (d: number) => ctx.schedule.days[d - 1].kind !== 'weekday';
-  /** `other`: the day exchanged for the requested one (null when there is none, e.g. a favour). */
-  const add = (kind: ProposalKind, moves: Move[], relaxBy: Map<number, Relax[]>, dist: number, other: number | null = null) => {
+  /** Does each person get a day of the same kind (rest day or weekday) as the one they give? */
+  const likeForLike = (moves: Move[]) =>
+    moves.every((give) => {
+      const get = moves.find((m) => m.to === give.from)!;
+      // Dropping a shift but still working that same day frees nothing, so it never counts.
+      if (give.from === me.idx && req.kind === 'largar' && get.unit.day === give.unit.day) return false;
+      return restDay(get.unit.day) === restDay(give.unit.day);
+    });
+  const add = (kind: ProposalKind, moves: Move[], dist: number) => {
     const id = kind + ':' + moves.map((m) => `${m.from}>${m.to}:${unitKey(m.unit)}`).join('|');
     if (seen.has(id)) return;
     seen.add(id);
-    const relax = [...relaxBy].filter(([, t]) => t.length).map(([person, tags]) => ({ person, tags }));
     const people = new Set(moves.flatMap((m) => [m.from, m.to]));
-    const pen = relax.reduce((s, r) => s + r.tags.length * (r.person === me.idx ? 1 : 3), 0);
-    // Weekend/holiday for weekend/holiday comes first, above everything else.
-    // Dropping a shift but still working that same day doesn't free the weekend, so it never counts as similar.
-    const similar = restDay(anchor) && other !== null ? restDay(other) && !(req.kind === 'largar' && other === anchor) : null;
-    const score = (similar === false ? 1e6 : 0) + pen * 1000 + people.size * 100 + dist;
-    all.push({ id, kind, moves, relax, size: people.size, dist, similar, score });
+    if (req.with && ![...people].some((i) => req.with!.has(i))) return;
+    // Like for like (weekend for weekend, weekday for weekday, for everyone in it) comes first.
+    const similar = kind === 'favor' ? null : likeForLike(moves);
+    const score = (similar === false ? 1e6 : 0) + people.size * 100 + dist;
+    all.push({ id, kind, moves, size: people.size, dist, similar, score });
   };
 
   // --- What the requester gives and may get back -----------------------------------------
@@ -104,12 +121,14 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
     family = req.unit.family;
     anchor = req.unit.day;
     gives = [req.unit];
+    const freeDays = req.dayOff ? new Set(req.unit.parts.map((p) => p.day)) : null;
     wanted = (x) =>
       others.flatMap((o) =>
         o.units
           // Same family on another day, or a different shift on the same day (e.g. her M for their T).
           .filter((y) => (y.family === family ? !sameDays(y, x) : y.day === x.day && y.family !== 'MT' && family !== 'MT'))
           .filter((y) => !req.days || req.days.has(y.day))
+          .filter((y) => !freeDays || !y.parts.some((p) => freeDays.has(p.day)))
           .map((unit) => ({ owner: o, unit })),
       );
   } else {
@@ -123,23 +142,20 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
       .filter((x) => !req.days || req.days.has(x.day));
     wanted = (x) => targets.filter((t) => (t.unit.family === x.family ? !sameDays(t.unit, x) : true));
 
-    // Hardcore "sem troca": she just does the colleague's shift.
+    // "Ficar a dever": she just does the colleague's shift.
     for (const t of targets) {
-      const vm = verdict(me, [], [t.unit]);
-      const vo = verdict(t.owner, [t.unit], []);
-      if (vm.ok && vo.ok) add('favor', [{ from: t.owner.idx, to: me.idx, unit: t.unit }], new Map([[me.idx, vm.relax], [t.owner.idx, vo.relax]]), 0);
+      if (!withOk(t.owner.idx)) continue;
+      if (verdict(me, [], [t.unit]) && verdict(t.owner, [t.unit], [])) add('favor', [{ from: t.owner.idx, to: me.idx, unit: t.unit }], 0);
     }
   }
 
   // --- Largar: colleague just covers ------------------------------------------------------
   if (req.kind === 'largar') {
     const x = req.unit;
-    const vm = verdict(me, [x], []);
-    if (vm.ok) {
+    if (verdict(me, [x], [])) {
       for (const o of others) {
-        if (!couldTake(o, x)) continue;
-        const vo = verdict(o, [], [x]);
-        if (vo.ok) add('favor', [{ from: me.idx, to: o.idx, unit: x }], new Map([[o.idx, vo.relax], [me.idx, vm.relax]]), 0);
+        if (!withOk(o.idx) || !couldTake(o, x)) continue;
+        if (verdict(o, [], [x])) add('favor', [{ from: me.idx, to: o.idx, unit: x }], 0);
       }
     }
   }
@@ -147,16 +163,12 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
   // --- Direta: two-way swap -----------------------------------------------------------------
   for (const x of gives) {
     for (const { owner: o, unit: y } of wanted(x)) {
-      if (!couldTake(o, x)) continue;
-      const vm = verdict(me, [x], [y]);
-      if (!vm.ok) continue;
-      const vo = verdict(o, [y], [x]);
-      if (!vo.ok) continue;
+      if (!withOk(o.idx) || !couldTake(o, x)) continue;
+      if (!verdict(me, [x], [y]) || !verdict(o, [y], [x])) continue;
       // Giving a shift away and getting another on the same day is a fallback when dropping, so rank it last.
       const sameDay = req.kind === 'largar' && y.day === x.day;
       const dist = sameDay ? 50 : Math.abs((req.kind === 'largar' ? y.day : x.day) - anchor);
-      const other = req.kind === 'largar' ? y.day : x.day;
-      add('direta', [{ from: me.idx, to: o.idx, unit: x }, { from: o.idx, to: me.idx, unit: y }], new Map([[me.idx, vm.relax], [o.idx, vo.relax]]), dist, other);
+      add('direta', [{ from: me.idx, to: o.idx, unit: x }, { from: o.idx, to: me.idx, unit: y }], dist);
     }
   }
 
@@ -171,18 +183,16 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
     for (const x of gives) {
       if (x.family !== family) continue;
       // What she can take back, given she hands over x.
-      const back = new Map<string, Relax[]>();
+      const back = new Set<string>();
       for (const { owner, unit } of wanted(x)) {
         if (unit.family !== family) continue;
-        const v = verdict(me, [x], [unit]);
-        if (v.ok) back.set(`${owner.idx}|${unitKey(unit)}`, v.relax);
+        if (verdict(me, [x], [unit])) back.add(`${owner.idx}|${unitKey(unit)}`);
       }
       if (!back.size) continue;
       const backOwners = new Set([...back.keys()].map((k) => Number(k.split('|')[0])));
 
       const chain: PersonCtx[] = [];
       const legs: Unit[] = [x];
-      const relaxBy = new Map<number, Relax[]>();
       const dfs = (p: PersonCtx, incoming: Unit) => {
         if (truncated) return;
         if (Date.now() > deadline) { truncated = true; return; }
@@ -191,18 +201,12 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
         for (const y of byFamily.get(p.idx) ?? []) {
           if (sameDays(y, incoming)) continue;
           if (last && !back.has(`${p.idx}|${unitKey(y)}`)) continue;
-          const v = verdict(p, [y], [incoming]);
-          if (!v.ok) continue;
-          relaxBy.set(p.idx, v.relax);
+          if (!verdict(p, [y], [incoming])) continue;
           legs.push(y);
           if (last) {
-            const meRelax = back.get(`${p.idx}|${unitKey(y)}`);
-            if (meRelax) {
-              const people = [me, ...chain];
-              const moves = legs.map((u, i) => ({ from: people[i].idx, to: people[(i + 1) % people.length].idx, unit: u }));
-              const dist = Math.abs((req.kind === 'largar' ? y.day : x.day) - anchor);
-              add('indireta', moves, new Map([...relaxBy, [me.idx, meRelax]]), dist, req.kind === 'largar' ? y.day : x.day);
-            }
+            const people = [me, ...chain];
+            const moves = legs.map((u, i) => ({ from: people[i].idx, to: people[(i + 1) % people.length].idx, unit: u }));
+            add('indireta', moves, Math.abs((req.kind === 'largar' ? y.day : x.day) - anchor));
           } else {
             const nextIsLast = chain.length + 2 === size;
             for (const q of others) {
@@ -211,7 +215,6 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
             }
           }
           legs.pop();
-          relaxBy.delete(p.idx);
         }
         chain.pop();
       };
@@ -220,13 +223,6 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
   }
 
   all.sort((a, b) => a.score - b.score);
-  const relaxed = (p: Proposal) => p.relax.length > 0;
-  const take = (f: (p: Proposal) => boolean) => all.filter(f).slice(0, maxPerList);
-  return {
-    direta: take((p) => p.kind === 'direta' && !relaxed(p)),
-    favores: take((p) => p.kind === 'favor' && !relaxed(p) && req.kind === 'largar'),
-    indireta: take((p) => p.kind === 'indireta' && !relaxed(p)),
-    hardcore: take((p) => relaxed(p) || (p.kind === 'favor' && req.kind === 'quero')),
-    truncated,
-  };
+  const take = (kind: ProposalKind) => all.filter((p) => p.kind === kind).slice(0, maxPerList);
+  return { direta: take('direta'), indireta: take('indireta'), dever: take('favor'), truncated };
 }

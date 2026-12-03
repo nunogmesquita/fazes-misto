@@ -1,5 +1,6 @@
 import { Fragment } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { createPortal } from 'preact/compat';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Schedule } from '../parse/types';
 import type { Unit } from '../engine/model';
 import { type Ctx, check } from '../engine/rules';
@@ -7,7 +8,7 @@ import type { Proposal, Results as R } from '../engine/search';
 import { article, dayShort, firstName, initials, message, shortName } from '../engine/text';
 import { cellSw, famSw } from './cells';
 import { PersonSchedule } from './PersonSchedule';
-import { Arrow, Back, Calendar as CalIcon, Check, Chevron, Copy } from './icons';
+import { Arrow, Back, Calendar as CalIcon, Check, Chevron, Close, Copy } from './icons';
 import type { Mode } from './Panel';
 
 type Focus = 'give' | 'get';
@@ -19,20 +20,14 @@ function Sw({ u }: { u: Unit }) {
 }
 
 function Tags({ s, p, me, focus }: { s: Schedule; p: Proposal; me: number; focus: Focus }) {
-  if (!p.relax.length && p.kind !== 'favor' && !p.similar) return null;
   const got = p.moves.find((m) => m.to === me && m.from !== me);
   const gave = p.moves.find((m) => m.from === me);
-  const other = got && gave ? (got.unit.day === gave.unit.day ? null : p.similar && (focus === 'give' ? gave.unit.day : got.unit.day)) : null;
+  const otherDay = got && gave && got.unit.day !== gave.unit.day ? (focus === 'give' ? gave.unit.day : got.unit.day) : null;
+  const other = p.similar && otherDay && s.days[otherDay - 1].kind !== 'weekday' ? otherDay : null;
+  if (p.kind !== 'favor' && !other) return null;
   return (
     <span class="tags">
-      {p.relax.flatMap((r) =>
-        r.tags.map((t) => {
-          const who = r.person === me ? 'Tu' : firstName(s.people[r.person].name);
-          const text = t === 'misto' ? `${who} ${r.person === me ? 'fazes' : 'faz'} misto` : `${who}: descanso curto`;
-          return <span class={`tag ${r.person === me ? 'me' : 'other'}`} key={r.person + t}>{text}</span>;
-        }),
-      )}
-      {p.kind === 'favor' && <span class="tag me">sem troca</span>}
+      {p.kind === 'favor' && <span class="tag me">{gave ? 'Ficas a dever' : 'Fica a dever-te'}</span>}
       {other ? <span class="tag same">{s.days[other - 1].kind === 'holiday' ? 'Também feriado' : 'Também fim de semana'}</span> : null}
     </span>
   );
@@ -101,7 +96,7 @@ function BeforeAfter({ ctx, p, me }: { ctx: Ctx; p: Proposal; me: number }) {
   );
 }
 
-function Card({ ctx, p, me, open, onToggle, focus }: { ctx: Ctx; p: Proposal; me: number; open: boolean; onToggle: () => void; focus: Focus }) {
+function Card({ ctx, p, me, open, onToggle, focus, onClose }: { ctx: Ctx; p: Proposal; me: number; open: boolean; onToggle: () => void; focus: Focus; onClose?: () => void }) {
   const s = ctx.schedule;
   const [copied, setCopied] = useState(false);
   const [viewing, setViewing] = useState(false);
@@ -131,15 +126,18 @@ function Card({ ctx, p, me, open, onToggle, focus }: { ctx: Ctx; p: Proposal; me
 
   return (
     <div class={`card${open ? ' open' : ''}`}>
-      <button aria-expanded={open} onClick={onToggle}>
-        <span class="avatar">{others.length === 1 ? initials(s.people[others[0]].name) : p.size}</span>
-        <span>
-          <b>{title}</b>
-          <span class="muted">{line}</span>
-          <Tags s={s} p={p} me={me} focus={focus} />
-        </span>
-        <Chevron open={open} />
-      </button>
+      <div class="card-row">
+        <button aria-expanded={open} onClick={onToggle}>
+          <span class="avatar">{others.length === 1 ? initials(s.people[others[0]].name) : p.size}</span>
+          <span>
+            <b>{title}</b>
+            <span class="muted">{line}</span>
+            <Tags s={s} p={p} me={me} focus={focus} />
+          </span>
+          <Chevron open={open} />
+        </button>
+        {onClose && <button class="close-btn" aria-label="Fechar esta tentativa" title="Disseram que não" onClick={onClose}><Close /></button>}
+      </div>
       {open && (
         <div class="cardbody">
           {p.kind === 'indireta' && (
@@ -171,7 +169,35 @@ function Card({ ctx, p, me, open, onToggle, focus }: { ctx: Ctx; p: Proposal; me
   );
 }
 
-function List({ ctx, list, me, empty, focus, onOpen }: { ctx: Ctx; list: Proposal[]; me: number; empty: string; focus: Focus; onOpen?: (p: Proposal | null) => void }) {
+/** "They said no": close just this proposal, or everything with one of its colleagues. */
+function CloseDialog({ ctx, p, me, onPick, onCancel }: { ctx: Ctx; p: Proposal; me: number; onPick: (who: number | null) => void; onCancel: () => void }) {
+  const s = ctx.schedule;
+  const others = [...new Set(p.moves.flatMap((m) => [m.from, m.to]).filter((x) => x !== me))];
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    first.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  return createPortal(
+    <div class="confirm" role="dialog" aria-modal="true" aria-label="Fechar tentativa" onClick={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div class="confirm-box">
+        <h2>Disseram que não?</h2>
+        <p class="muted" style={{ margin: 0 }}>Escolhe o que deixas de ver para este turno.</p>
+        <button ref={first} class="primary" onClick={() => onPick(null)}>Fechar só esta tentativa</button>
+        {others.map((i) => (
+          <button class="ghost" key={i} onClick={() => onPick(i)}>Fechar todas com {shortName(s.people[i].name)}</button>
+        ))}
+        <button class="link" onClick={onCancel}>Cancelar</button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function List({ ctx, list, me, empty, focus, onOpen, onDismiss }: { ctx: Ctx; list: Proposal[]; me: number; empty: string; focus: Focus; onOpen?: (p: Proposal | null) => void; onDismiss?: (p: Proposal, who: number | null) => void }) {
+  const [closing, setClosing] = useState<Proposal | null>(null);
   const [open, setOpen] = useState<string | null>(list[0]?.id ?? null);
   const [n, setN] = useState(8);
   useEffect(() => { setOpen(list[0]?.id ?? null); setN(8); }, [list]);
@@ -179,8 +205,9 @@ function List({ ctx, list, me, empty, focus, onOpen }: { ctx: Ctx; list: Proposa
   if (!list.length) return <p class="empty">{empty}</p>;
   return (
     <div class="list">
-      {list.slice(0, n).map((p) => <Card key={p.id} focus={focus} ctx={ctx} p={p} me={me} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} />)}
+      {list.slice(0, n).map((p) => <Card key={p.id} focus={focus} ctx={ctx} p={p} me={me} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} onClose={onDismiss && (() => setClosing(p))} />)}
       {list.length > n && <button class="link more" onClick={() => setN(n + 10)}>Mais {Math.min(10, list.length - n)} opções</button>}
+      {closing && onDismiss && <CloseDialog ctx={ctx} p={closing} me={me} onCancel={() => setClosing(null)} onPick={(who) => { onDismiss(closing, who); setClosing(null); }} />}
     </div>
   );
 }
@@ -199,17 +226,21 @@ interface Props {
   focus: Focus;
   /** Called with the result card currently open (to mark its days on the requester's calendar). */
   onOpen?: (p: Proposal | null) => void;
+  /** Close an attempt: just this proposal (`who` null) or everything with that colleague. */
+  onDismiss?: (p: Proposal, who: number | null) => void;
+  /** How many attempts are closed for this request, and how to bring them back. */
+  closed?: number;
+  onRestore?: () => void;
 }
 
-export function ResultsView({ ctx, me, title, sub, sw, results, tab, setTab, onBack, focus, onOpen }: Props) {
+export function ResultsView({ ctx, me, title, sub, sw, results, tab, setTab, onBack, focus, onOpen, onDismiss, closed = 0, onRestore }: Props) {
   useEffect(() => { if (!results) onOpen?.(null); }, [results]);
-  const [favOpen, setFavOpen] = useState(false);
-  useEffect(() => setFavOpen(false), [results]);
   const tabs: { m: Mode; name: string; n: number }[] = [
     { m: 'direta', name: 'Direta', n: results?.direta.length ?? 0 },
     { m: 'indireta', name: 'Indireta', n: results?.indireta.length ?? 0 },
-    { m: 'hardcore', name: 'Hardcore', n: results?.hardcore.length ?? 0 },
+    { m: 'dever', name: 'Ficar a dever', n: results?.dever.length ?? 0 },
   ];
+  const common = { onOpen, onDismiss, focus, ctx, me };
   return (
     <>
       <div class="reshead">
@@ -225,21 +256,15 @@ export function ResultsView({ ctx, me, title, sub, sw, results, tab, setTab, onB
               <button role="tab" key={t.m} aria-selected={tab === t.m} onClick={() => setTab(t.m)}>{t.name} {t.n}</button>
             ))}
           </div>
-          {tab === 'direta' && (
-            <>
-              <List onOpen={onOpen} focus={focus} ctx={ctx} list={results.direta} me={me} empty="Ninguém troca diretamente. Experimenta Indireta ou Hardcore." />
-              {results.favores.length > 0 && (
-                <>
-                  <button class="ghost dashed" aria-expanded={favOpen} onClick={() => setFavOpen(!favOpen)}>
-                    <span>Só cobrem, sem troca</span><strong>{results.favores.length}</strong>
-                  </button>
-                  {favOpen && <List onOpen={onOpen} focus={focus} ctx={ctx} list={results.favores} me={me} empty="" />}
-                </>
-              )}
-            </>
+          {tab === 'direta' && <List {...common} list={results.direta} empty="Ninguém troca diretamente. Experimenta Indireta ou Ficar a dever." />}
+          {tab === 'indireta' && <List {...common} list={results.indireta} empty="Não há cadeias de 3 a 5 pessoas para este turno." />}
+          {tab === 'dever' && <List {...common} list={results.dever} empty={focus === 'give' ? 'Ninguém te pode passar este turno sem troca.' : 'Ninguém pode fazer este turno sem troca.'} />}
+          {closed > 0 && onRestore && (
+            <p class="hidden-note muted">
+              <span>{closed === 1 ? '1 tentativa fechada' : `${closed} tentativas fechadas`}</span>
+              <button class="link" onClick={onRestore}>Mostrar de novo</button>
+            </p>
           )}
-          {tab === 'indireta' && <List onOpen={onOpen} focus={focus} ctx={ctx} list={results.indireta} me={me} empty="Não há cadeias de 3 a 5 pessoas para este turno." />}
-          {tab === 'hardcore' && <List onOpen={onOpen} focus={focus} ctx={ctx} list={results.hardcore} me={me} empty="Nem com mistos se resolve este." />}
         </>
       )}
     </>

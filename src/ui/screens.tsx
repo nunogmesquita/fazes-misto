@@ -179,7 +179,7 @@ function summary(cells: string[][]) {
   return `${m} M · ${t} T · ${n ? `${n} N` : 'sem noites'}`;
 }
 
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 export function NameScreen({ schedule, onPick, onBack }: { schedule: Schedule; onPick: (i: number) => void; onBack: () => void }) {
   const [q, setQ] = useState('');
