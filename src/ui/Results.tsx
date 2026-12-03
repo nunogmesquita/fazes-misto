@@ -51,6 +51,24 @@ async function copy(text: string) {
   }
 }
 
+/** Comments on the days this proposal touches, for everyone in it. */
+function Notes({ ctx, p, me }: { ctx: Ctx; p: Proposal; me: number }) {
+  const days = [...new Set(p.moves.flatMap((m) => m.unit.parts.map((x) => x.day)))].sort((a, b) => a - b);
+  const people = [...new Set(p.moves.flatMap((m) => [m.from, m.to]))];
+  const found = people.flatMap((i) =>
+    days.flatMap((d) => {
+      const note = ctx.people[i].notes[d - 1];
+      return note ? [{ key: `${i}-${d}`, who: i === me ? 'Tu' : firstName(ctx.people[i].name), day: dayShort(ctx.schedule, d), note }] : [];
+    }),
+  );
+  if (!found.length) return null;
+  return (
+    <ul class="notes" aria-label="Notas nestes dias">
+      {found.map((n) => <li key={n.key}><b>{n.who}, {n.day}:</b> {n.note}</li>)}
+    </ul>
+  );
+}
+
 function BeforeAfter({ ctx, p, me }: { ctx: Ctx; p: Proposal; me: number }) {
   const s = ctx.schedule;
   const people = [me, ...new Set(p.moves.flatMap((m) => [m.from, m.to]).filter((x) => x !== me))];
@@ -139,6 +157,7 @@ function Card({ ctx, p, me, open, onToggle, focus }: { ctx: Ctx; p: Proposal; me
             </div>
           )}
           <BeforeAfter ctx={ctx} p={p} me={me} />
+          <Notes ctx={ctx} p={p} me={me} />
           <button class="ghost" onClick={() => setViewing(true)}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}><CalIcon />{others.length === 1 ? `Ver escala completa de ${firstName(s.people[others[0]].name)}` : 'Ver escalas completas'}</span>
           </button>

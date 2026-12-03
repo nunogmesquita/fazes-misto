@@ -73,7 +73,7 @@ export function App() {
       const i = name ? s.people.findIndex((p) => p.name === name) : -1;
       setMe(i >= 0 ? i : null);
     } catch {
-      setError('Este ficheiro não parece uma escala do PMT. Exporta a escala em Excel e carrega esse ficheiro.');
+      setError('Este ficheiro não tem a escala. Segue os passos em «Como exportar a escala».');
     }
   };
 
@@ -248,7 +248,7 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
             <button aria-pressed={showAfter} onClick={() => setShowAfter(true)}>Depois da troca</button>
           </div>
         )}
-        <Calendar schedule={schedule} cells={preview && showAfter ? preview.cells : person.cells} marks={person.marks} selected={day} highlight={changed} firstDay={ctx.firstDay} long={layout === 'desktop'} onPick={pickDay} />
+        <Calendar schedule={schedule} cells={preview && showAfter ? preview.cells : person.cells} marks={person.marks} notes={person.notes} selected={day} highlight={changed} firstDay={ctx.firstDay} long={layout === 'desktop'} onPick={pickDay} />
         {preview && <p class="muted" style={{ fontSize: '14px' }}>Com contorno: os teus dias que mudam com a troca aberta.</p>}
         {layout === 'phone' && day !== null && !sheet && results && (
           <button class="primary" onClick={() => setShowResults(true)}>Ver trocas de {dayLong(schedule, day).toLowerCase()}</button>

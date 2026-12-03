@@ -29,6 +29,7 @@ export interface PersonCtx {
   base: { mistos: number; shortGaps: number; morningNights: number };
   prefs?: Prefs;
   marks: (DayMark | undefined)[];
+  notes: (string | undefined)[];
 }
 
 export interface Ctx {
@@ -93,6 +94,7 @@ export function buildCtx(schedule: Schedule, opts: CtxOptions = {}): Ctx {
       name: p.name,
       cells: p.cells,
       marks: p.marks ?? [],
+      notes: p.notes ?? [],
       units: unitsOf(p.cells).filter((u) => u.day >= firstDay && !u.parts.some((x) => p.marks?.[x.day - 1])),
       prefs: i === opts.me ? opts.prefs : undefined,
       families: familiesWorked(p.cells),
@@ -101,6 +103,19 @@ export function buildCtx(schedule: Schedule, opts: CtxOptions = {}): Ctx {
     };
   });
   return { schedule, times, people, weekdays: schedule.days.map((d) => d.weekday), firstDay };
+}
+
+/**
+ * Does the comment on `day` rule out receiving this part of `u`?
+ * "Não T", "Não T ou N" refuse those shifts; "M ou F" accepts only a morning.
+ */
+export function refuses(note: string | undefined, u: Unit, day: number): boolean {
+  if (!note) return false;
+  if (/(^|\s)M ou F($|[\s.,;])/i.test(note) && u.family !== 'M') return true;
+  const no = /(?:^|[^\p{L}])n[ãa]o ((?:[MTN])(?: ou [MTN])*)(?![\p{L}\d])/iu.exec(note);
+  if (!no || day !== u.day) return false;
+  const banned = no[1].toUpperCase().split(' OU ');
+  return banned.some((f) => (u.family === 'MT' ? f === 'M' || f === 'T' : f === u.family));
 }
 
 export type Verdict = { ok: false; why: string } | { ok: true; relax: Relax[]; cells: string[][] };
@@ -114,6 +129,7 @@ export function check(ctx: Ctx, p: PersonCtx, outs: Unit[], ins: Unit[]): Verdic
     for (const part of u.parts) {
       const cell = cells[part.day - 1];
       if (p.marks[part.day - 1]) return { ok: false, why: 'fixo' };
+      if (refuses(p.notes[part.day - 1], u, part.day)) return { ok: false, why: 'nota' };
       if (!cell || cell.some(isBlocking)) return { ok: false, why: 'ausente' };
       if (cell.some((c) => LOCKED_CODES.has(c))) return { ok: false, why: 'sobreposicao' };
     }

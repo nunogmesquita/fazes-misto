@@ -21,8 +21,115 @@ export function Brand({ onHome }: { onHome?: () => void }) {
   return <button class="brand" onClick={onHome} aria-label="Fazes misto? — voltar ao início"><Logo />Fazes misto?</button>;
 }
 
+const KEY_NOTES = 'fazes-misto:com-notas';
+
+interface Step {
+  title: string;
+  body: string;
+  art: preact.ComponentChildren;
+}
+
+/** Through the saved "Editar PMT" page: the only export that keeps the comments. */
+const WITH_NOTES: Step[] = [
+  {
+    title: 'Abre a escala no PMT',
+    body: 'No computador, clica no horário e aguarda que abra o «Editar PMT».',
+    art: ['M', 'DC', 'T59', 'S6', 'N8'].map((c) => <span class={`cell${c === 'DC' ? ' noted' : ''}`} key={c}>{c}</span>),
+  },
+  {
+    title: 'Guarda a página',
+    body: 'Carrega nas duas teclas ao mesmo tempo, conforme o teu computador.',
+    art: (
+      <span class="shortcuts">
+        {[['Mac', '⌘'], ['Windows', 'Ctrl']].map(([os, key]) => (
+          <span key={os}><b>{os}</b><kbd>{key}</kbd>+<kbd>S</kbd></span>
+        ))}
+      </span>
+    ),
+  },
+  {
+    title: 'Escolhe «Página Web, completa»',
+    body: 'Em «Formato», escolhe essa opção e guarda. Com «apenas HTML» a escala não fica no ficheiro.',
+    art: (
+      <span class="menu">
+        <span>Página Web, apenas HTML</span>
+        <span class="on">Página Web, completa</span>
+        <span>Página Web, ficheiro único</span>
+      </span>
+    ),
+  },
+  {
+    title: 'Carrega o ficheiro da escala',
+    body: 'Abre a pasta «Editar PMT_files» e escolhe «PMTLinhas_N.html». O outro ficheiro, «Editar PMT.html», não serve.',
+    art: (
+      <span class="menu">
+        <span>Editar PMT.html</span>
+        <span>Editar PMT_files /</span>
+        <span class="on file">PMTLinhas_N.html</span>
+      </span>
+    ),
+  },
+];
+
+/** Through the export list: fewer steps, no comments. */
+const WITHOUT_NOTES: Step[] = [
+  {
+    title: 'Escolhe o mês',
+    body: 'No computador, abre no PMT a página de exportação e marca o mês na coluna «Exp.».',
+    art: (
+      <span class="months">
+        <span>Novembro<i /></span>
+        <span>Dezembro<i class="on" /></span>
+      </span>
+    ),
+  },
+  {
+    title: 'Escolhe «Horário Realizado»',
+    body: 'Em «Mapas», escolhe essa opção. Deixa «Exportar HTML» desligado.',
+    art: [<b key="a">Mapas:</b>, <span class="select" key="b">Horário Realizado ⌄</span>],
+  },
+  {
+    title: 'Clica em «Exportar»',
+    body: 'O ficheiro «PMTReport.xls» fica nas transferências.',
+    art: <kbd>Exportar</kbd>,
+  },
+  {
+    title: 'Carrega o ficheiro da escala',
+    body: 'Carrega aqui o «PMTReport.xls».',
+    art: <span class="menu"><span class="on">PMTReport.xls</span></span>,
+  },
+];
+
+/** How to get the schedule file out of PMT. Each step carries a small picture of what to look for. */
+function HowTo({ startOpen, notes, setNotes }: { startOpen: boolean; notes: boolean; setNotes: (v: boolean) => void }) {
+  return (
+    <details class="howto" open={startOpen}>
+      <summary>Como exportar a escala</summary>
+      <button class="switch" role="switch" aria-checked={notes} onClick={() => setNotes(!notes)}>
+        Incluir comentários e notas
+        <i aria-hidden="true" />
+      </button>
+      <ol>
+        {(notes ? WITH_NOTES : WITHOUT_NOTES).map((s) => (
+          <li key={s.title}>
+            <b>{s.title}</b>
+            <p class="muted">{s.body}</p>
+            <div class="art" aria-hidden="true">{s.art}</div>
+          </li>
+        ))}
+      </ol>
+      {notes && <p class="muted">O ficheiro tem notas dos colegas. A app só o lê neste aparelho; não o partilhes.</p>}
+    </details>
+  );
+}
+
 export function UploadScreen({ onFile, error, saved }: { onFile: (f: File) => void; error: string | null; saved?: { label: string; onContinue: () => void } }) {
   const [over, setOver] = useState(false);
+  const [notes, setNotes] = useState(() => localStorage.getItem(KEY_NOTES) !== 'nao');
+  const changeNotes = (v: boolean) => {
+    try { localStorage.setItem(KEY_NOTES, v ? 'sim' : 'nao'); } catch { /* keep in memory only */ }
+    setNotes(v);
+  };
   return (
     <main class="solo">
       <Brand />
@@ -41,7 +148,7 @@ export function UploadScreen({ onFile, error, saved }: { onFile: (f: File) => vo
         >
           <span style={{ color: 'var(--n)' }}><UploadIcon size={44} /></span>
           <b>Carregar escala</b>
-          <span class="muted">Ficheiro PMTReport (.xls)</span>
+          <span class="muted">Ficheiro {notes ? 'PMTLinhas_N.html' : 'PMTReport.xls'}</span>
           <input
             type="file"
             accept=".xls,.html,.htm,application/vnd.ms-excel,text/html"
@@ -55,6 +162,7 @@ export function UploadScreen({ onFile, error, saved }: { onFile: (f: File) => vo
         {saved && (
           <button class="primary" onClick={saved.onContinue}>Continuar com {saved.label}</button>
         )}
+        <HowTo startOpen={!saved} notes={notes} setNotes={changeNotes} />
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', marginTop: 'auto' }}>
         <p class="privacy" style={{ marginTop: 0 }}><Lock />A escala fica só neste aparelho.</p>

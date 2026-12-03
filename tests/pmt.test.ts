@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildCtx } from '../src/engine/rules';
+import { buildCtx, check, refuses } from '../src/engine/rules';
 import { parsePmt, parseWindows, toMinutes, type Schedule } from '../src/parse/pmt';
 
 const html = readFileSync(join(import.meta.dirname, 'fixtures/pmt-dez-2026.html'), 'utf8');
@@ -168,5 +168,52 @@ describe('cell colours and the boss', () => {
     expect(ana.cells).toEqual([['Fe'], ['M'], ['M'], ['DC'], ['T59']]);
     expect(ana.marks).toEqual([undefined, 'reabilitacao', 'gestao', 'aniversario', undefined]);
     expect(buildCtx(parsePmt(html)).people[0].units.map((u) => u.day)).toEqual([5]);
+  });
+});
+
+describe('the saved "Editar PMT" page', () => {
+  const cell = (day: number, code: string, title: string, style = '') =>
+    `<td id="td_7_${day}_99_0" title="${title}" style="${style}"><font></font> ${code}</td>`;
+  const note = 'background-image: url(nota.gif);';
+  const person = (mec: string, name: string, cells: string, role = '', extra = '') =>
+    `<tr><td id="tdNumMec_${mec}" title="${role}"><div id="divNumMec_${mec}">001 ${mec} ${name}</div>${extra}</td>${cells}</tr>`;
+  const m = 'M (08:00 -&gt; 15:00) (7H) \n';
+  const page = parsePmt(`<table>
+    <tr><th>Dezembro 2026</th></tr>
+    <tr><th>O.S.</th><th>30</th><th class="TableRowDarkGreyPMTCabecalho">1</th><th>2</th><th>3</th><th>4</th><th class="TableRowLightGreyPMTCabecalho">5</th></tr>
+    ${person('100', 'CHEFE TESTE', cell(1, 'M', m), 'ENF. GESTOR')}
+    ${person('101', 'ANA TESTE',
+      cell(1, 'DC', 'DC - Descanso Complementar\n\nNão mexer', note) +
+      cell(2, 'M', m + 'Não T - apoio', note) +
+      cell(3, 'DC', 'DC - Descanso Complementar\nM ou F', note) +
+      cell(4, 'M', m, 'background-color: rgb(128, 255, 128) !important;') +
+      cell(5, 'M', m + 'consulta', note),
+      '', `<div id="divEspec_101" onmouseover="javascript:sMostrarEspecifidade(&quot;Flexível&lt;br/&gt;Segunda (08:00-15:00)&quot;,&quot;tdNumMec_101&quot;);"></div>`)}
+  </table>`);
+  const [ana] = page.people;
+  const t = (day: number) => ({ family: 'T' as const, day, parts: [{ day, code: 'T59' }] });
+
+  it('reads month, days, people and restrictions, leaving the manager out', () => {
+    expect(page.month).toEqual({ name: 'Dezembro', number: 12 });
+    expect(page.days[0].kind).toBe('holiday');
+    expect(page.days[4].kind).toBe('sat');
+    expect(page.people.map((p) => p.name)).toEqual(['ANA TESTE']);
+    expect(page.restrictions[0].windows?.[1]).toEqual({ start: '08:00', end: '15:00' });
+  });
+
+  it('reads comments and colours', () => {
+    expect(ana.notes!.slice(0, 5)).toEqual(['Não mexer', 'Não T - apoio', 'M ou F', undefined, 'consulta']);
+    expect(ana.marks!.slice(0, 5)).toEqual(['fixo', undefined, undefined, 'reabilitacao', undefined]);
+  });
+
+  it('applies what the comments forbid', () => {
+    const me = buildCtx(page).people[0];
+    me.families.add('T').add('N');
+    expect(check(buildCtx(page), me, [], [t(2)])).toMatchObject({ ok: false, why: 'nota' });
+    expect(check(buildCtx(page), me, [], [t(3)])).toMatchObject({ ok: false, why: 'nota' });
+    expect(refuses('Não T ou N', { family: 'N', day: 1, parts: [] }, 1)).toBe(true);
+    expect(refuses('Não mexer', t(1), 1)).toBe(false);
+    expect(refuses('Férias não em', t(1), 1)).toBe(false);
+    expect(refuses('consulta', t(5), 5)).toBe(false);
   });
 });

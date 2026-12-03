@@ -51,8 +51,13 @@ const MARK_COLOURS: Record<string, DayMark> = {
   '#ff8080': 'aniversario',
 };
 
-const colourOf = (cell: Element) =>
-  /background(?:-color)?\s*:\s*(#[0-9a-f]{6})/i.exec(cell.getAttribute('style') ?? '')?.[1].toLowerCase() ?? '';
+/** "#80ff80", whether the file writes the colour as hex (report) or rgb() (saved page). */
+function colourOf(cell: Element): string {
+  const m = /background(?:-color)?\s*:\s*(#[0-9a-f]{6}|rgb\([^)]*\))/i.exec(cell.getAttribute('style') ?? '');
+  if (!m) return '';
+  if (m[1].startsWith('#')) return m[1].toLowerCase();
+  return '#' + (m[1].match(/\d+/g) ?? []).map((v) => Number(v).toString(16).padStart(2, '0')).join('');
+}
 
 /** The colour wins over what is written: green is vacation and a birthday is a rest day, whatever the code. */
 function codesOf(cell: Element): string[] {
@@ -64,15 +69,16 @@ function codesOf(cell: Element): string[] {
 
 function dayKind(cell: Element): DayKind {
   const cls = cell.className;
-  if (cls.includes('TableRowDarkGreyPMTExcelCabecalho')) return 'holiday';
-  if (cls.includes('TableRowLightGreyPMTExcelCabecalho')) return 'sat';
-  if (cls.includes('TableRowGreyPMTExcelCabecalho')) return 'sun';
+  if (/TableRowDarkGreyPMT(Excel)?Cabecalho/.test(cls)) return 'holiday';
+  if (/TableRowLightGreyPMT(Excel)?Cabecalho/.test(cls)) return 'sat';
+  if (/TableRowGreyPMT(Excel)?Cabecalho/.test(cls)) return 'sun';
   return 'weekday';
 }
 
-/** Parse a PMT monthly schedule export (the HTML table the "Excel" button produces). */
+/** Parse either the saved "Editar PMT" table (PMTLinhas_N.html) or the "Excel" report. */
 export function parsePmt(html: string): Schedule {
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  if (doc.querySelector('td[id^="tdNumMec_"]')) return parsePage(doc);
   const rows = Array.from(doc.querySelectorAll('tr'));
 
   // --- Header: "<Mês> | | | 1 | 2 | …" then "<Ano> | HMT | HE | T | Q | …"
@@ -175,6 +181,101 @@ export function parsePmt(html: string): Schedule {
     people,
     restrictions,
     coverageTarget,
+  };
+}
+
+const SHIFT_LINE = /^(\S+) \((\d{1,2}:\d{2}) -> (\d{1,2}:\d{2})\) \(([\d.,]+)H\)$/;
+
+/**
+ * The saved "Editar PMT" table. Each cell's tooltip lists what its codes mean and then,
+ * when someone left one, the comment.
+ */
+function parsePage(doc: Document): Schedule {
+  const rows = Array.from(doc.querySelectorAll('tr'));
+
+  let monthName = '';
+  let year = 0;
+  for (const el of doc.querySelectorAll('th, th td')) {
+    const m = /^(\p{L}+) (\d{4})$/u.exec(textOf(el));
+    if (m && MONTHS.includes(fold(m[1]))) { monthName = m[1]; year = Number(m[2]); break; }
+  }
+  if (!year) throw new PmtParseError('Não encontrei o mês no cabeçalho.');
+  const monthNumber = MONTHS.indexOf(fold(monthName)) + 1;
+  const nDays = new Date(year, monthNumber, 0).getDate();
+
+  // The header also shows the previous month's last day first, so start at the "1".
+  const header = rows.map(cellsOf).find((cells) => {
+    const i = cells.findIndex((c) => textOf(c) === '1');
+    return i >= 0 && textOf(cells[i + 1]) === '2' && textOf(cells[i + 2]) === '3';
+  });
+  if (!header) throw new PmtParseError('Não encontrei os dias no cabeçalho.');
+  const dayStart = header.findIndex((c) => textOf(c) === '1');
+  const days: Day[] = Array.from({ length: nDays }, (_, i) => ({
+    d: i + 1,
+    weekdayLetter: '',
+    weekday: new Date(year, monthNumber - 1, i + 1).getDay(),
+    kind: header[dayStart + i] ? dayKind(header[dayStart + i]) : 'weekday',
+  }));
+
+  const shifts = new Map<string, ShiftDef>();
+  const absences = new Map<string, AbsenceDef>();
+  const people: Person[] = [];
+  const restrictions: Restriction[] = [];
+
+  for (const head of doc.querySelectorAll('td[id^="tdNumMec_"]')) {
+    const tr = head.parentElement!;
+    const m = /^(\d{3}) (\d+) (.+)$/.exec(textOf(head.querySelector('[id^="divNumMec_"]') ?? head));
+    // The nurse manager takes no part in swaps.
+    if (!m || /gestor/i.test(head.getAttribute('title') ?? '')) continue;
+
+    const cells: string[][] = Array.from({ length: nDays }, () => []);
+    const marks: (DayMark | undefined)[] = Array(nDays).fill(undefined);
+    const notes: (string | undefined)[] = Array(nDays).fill(undefined);
+    for (const cell of tr.querySelectorAll('td[id^="td_"]')) {
+      const day = Number(cell.id.split('_')[2]);
+      if (!(day >= 1 && day <= nDays)) continue;
+      const written = textOf(cell).split(' ').filter(Boolean);
+      const lines = (cell.getAttribute('title') ?? '').split(/\r?\n/).map(norm).filter(Boolean);
+      const note = lines.filter((line) => {
+        const shift = SHIFT_LINE.exec(line);
+        if (shift) {
+          shifts.set(shift[1], { code: shift[1], start: shift[2], end: shift[3], hours: Number(shift[4].replace(',', '.')) });
+          return false;
+        }
+        const code = written.find((c) => line.startsWith(`${c} - `));
+        if (code) absences.set(code, { code, label: line.slice(code.length + 3) });
+        return !code;
+      });
+      cells[day - 1] = codesOf(cell);
+      marks[day - 1] = MARK_COLOURS[colourOf(cell)];
+      // A comment is flagged by the little corner image.
+      if (/nota\.gif/i.test(cell.getAttribute('style') ?? '') && note.length) {
+        notes[day - 1] = note.join(' · ');
+        if (/n[ãa]o mexer/i.test(note.join(' '))) marks[day - 1] ??= 'fixo';
+      }
+    }
+
+    const [, idx, mec, name] = m;
+    people.push({ idx: Number(idx), mec, name, cells, marks, notes });
+
+    const hover = tr.querySelector('[id^="divEspec_"]')?.getAttribute('onmouseover') ?? '';
+    const spec = /\("([\s\S]*?)",\s*"tdNumMec_/.exec(hover)?.[1];
+    if (spec) {
+      const text = norm(spec.replace(/<br\s*\/?>/gi, ' '));
+      restrictions.push({ mec, rawMec: mec, name, kind: 'horario', text, windows: parseWindows(text) });
+    }
+    const feeding = tr.querySelector('[id^="divPerAleitamento_"]')?.getAttribute('title');
+    if (feeding) restrictions.push({ mec, rawMec: mec, name, kind: 'amamentacao', text: norm(feeding), windows: null });
+  }
+
+  return {
+    month: { name: monthName, number: monthNumber },
+    year,
+    days,
+    legend: { shifts: [...shifts.values()], absences: [...absences.values()] },
+    people,
+    restrictions,
+    coverageTarget: { M: [], T: [], S: [], N: [] },
   };
 }
 

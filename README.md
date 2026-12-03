@@ -1,24 +1,53 @@
 # Fazes misto?
 
-Encontra com quem trocar um turno, a partir da escala mensal exportada do PMT (`PMTReport.xls`).
+Encontra com quem trocar um turno, a partir da escala mensal exportada do PMT (a página «Editar PMT» guardada, ou o relatório `PMTReport.xls`).
 
-1. Carrega a escala do mês (fica só no teu aparelho — nada é enviado para lado nenhum).
+1. Carrega a escala do mês (fica só no teu aparelho — nada é enviado para lado nenhum). O ecrã inicial mostra os passos, com ou sem comentários. Sem comentários: «Horário Realizado» → Exportar. Para ter os comentários: no Chrome, abre «Editar PMT», guarda com ⌘S / Ctrl+S como «Página Web, completa» e carrega `Editar PMT_files/PMTLinhas_N.html`.
 2. Escolhe o teu nome.
 3. Toca num dia: **Largar** um turno teu, ou **Quero** um turno nesse dia.
 4. Escolhe o modo:
    - **Direta** — troca com uma colega, mesmo tipo de turno (ou turnos diferentes no mesmo dia).
    - **Indireta** — troca em cadeia de 3 a 5 pessoas; toda a gente fica com o mesmo número de turnos.
-   - **Hardcore** — aceita mistos (M+T), noite colada a manhã, descanso curto, ou fazer o turno sem troca.
+   - **Hardcore** — mistos para colegas, descanso curto, ou fazer o turno sem troca.
 5. Copia a mensagem e envia.
+
+Duas opções definem o que tu aceitas (começam desligadas e ficam guardadas no aparelho):
+
+- **Posso fazer turnos duplos** (MT ou MN) — ligada, contam como trocas normais; desligada, nunca te é proposto um turno duplo novo (trocar um dia MT inteiro por outro continua a ser possível).
+- **Aceito noites seguidas** — desligada, nenhuma troca te cria uma noite nova a começar no dia em que a anterior acaba.
 
 ## Regras usadas
 
+- Turnos de dias anteriores a hoje não se trocam, nem os teus nem os de colegas.
+- Quem chefia fica de fora: «ENF. GESTOR» na página, ou «Horário elaborado por …» no relatório.
 - Uma noite é S6 (21–24) + N8 do dia seguinte (00–08:30) e troca-se sempre inteira.
 - M e M2 contam como manhã; T59 como tarde; M T64 é um misto e pode largar-se a manhã, a tarde ou o dia todo. MT22 não se troca.
 - Ninguém trabalha em férias, baixa, licenças, exames ou comissão de serviço (Fe, Ap, LPp, LIp, Ex, VEx, CGS). Feriado, DC e DS contam como folga.
 - Ninguém recebe um tipo de turno que não faz no mês (ex.: quem não faz noites não recebe noites).
 - Horários especiais da escala (ex.: só dias úteis 08–20) são respeitados.
-- Fora do Hardcore: pelo menos 10h30 de descanso entre turnos e nenhum misto novo.
+- Fora do Hardcore: pelo menos 10h30 de descanso entre turnos e nenhum misto novo (salvo os turnos duplos que tu aceitares).
+
+### Cores das células
+
+| Cor | Significado |
+|---|---|
+| `#008000` | Férias, mesmo que tenha um turno escrito |
+| `#80FF80` | Reabilitação — não se troca |
+| `#9966FF` | Gestão — não se troca |
+| `#CC6600` | Não se troca |
+| `#FF8080` | Aniversário — folga, não se troca |
+
+As outras cores são ignoradas. Num dia que não se troca, nada sai nem entra. 
+### Comentários
+
+Só vêm na página «Editar PMT», não no relatório. Aparecem no dia e nas trocas que tocam nesse dia, e não vão na mensagem.
+
+| Comentário | Efeito |
+|---|---|
+| «Não mexer» | Nada sai nem entra nesse dia |
+| «Não T», «Não T ou N» | Não recebe esses turnos nesse dia |
+| «M ou F» | Nesse dia só pode receber manhã |
+| Outros | Só são mostrados |
 
 ## Desenvolvimento
 
@@ -29,4 +58,4 @@ npm test         # parser + motor de trocas (usa uma escala anonimizada em tests
 npm run deploy   # publica no GitHub Pages (branch gh-pages)
 ```
 
-As exportações reais (`*.xls`, `PMTReport*`) estão no `.gitignore` — têm dados pessoais de colegas e nunca devem ir para o repositório. Para criar um novo ficheiro de teste a partir de uma escala real: `npm run anonymise`.
+As exportações reais (`*.xls`, `PMTReport*`, `Editar PMT*`) estão no `.gitignore` — têm dados pessoais de colegas e nunca devem ir para o repositório. Para criar um novo ficheiro de teste a partir de uma escala real: `npm run anonymise`.

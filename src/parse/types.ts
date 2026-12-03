@@ -45,6 +45,8 @@ export interface Person {
   cells: string[][];
   /** Per day, same indexing as `cells`. */
   marks?: (DayMark | undefined)[];
+  /** Per day, the comment written on the cell (only in the saved PMT page). */
+  notes?: (string | undefined)[];
 }
 
 /**

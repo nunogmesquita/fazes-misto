@@ -65,6 +65,7 @@ export function Panel(p: Props) {
           <b>{dayLong(p.schedule, p.day)}</b>
           <span class="muted">{l.hours || (l.cls === 'off' ? 'Folga' : '')}</span>
           {mark && <span class="muted">{MARK_LABEL[mark]}</span>}
+          {p.me.notes[p.day - 1] && <span class="note">Nota: {p.me.notes[p.day - 1]}</span>}
           {p.schedule.days[p.day - 1].kind === 'holiday' && (
             <span class="muted">Feriado · {holidayName(p.schedule.year, p.schedule.month.number, p.day) ?? 'municipal'}</span>
           )}
