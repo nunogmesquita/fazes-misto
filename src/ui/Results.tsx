@@ -4,7 +4,7 @@ import type { Schedule } from '../parse/types';
 import type { Unit } from '../engine/model';
 import { type Ctx, check } from '../engine/rules';
 import type { Proposal, Results as R } from '../engine/search';
-import { dayShort, firstName, initials, message, shortName } from '../engine/text';
+import { article, dayShort, firstName, initials, message, shortName } from '../engine/text';
 import { cellSw, famSw } from './cells';
 import { PersonSchedule } from './PersonSchedule';
 import { Arrow, Back, Calendar as CalIcon, Check, Chevron, Copy } from './icons';
@@ -96,7 +96,7 @@ function Card({ ctx, p, me, open, onToggle, focus }: { ctx: Ctx; p: Proposal; me
   const nm = (i: number) => (i === me ? 'ti' : clash ? shortName(s.people[i].name) : firstName(s.people[i].name));
   const title = others.length === 1 ? shortName(s.people[others[0]].name) : others.map(nm).join(', ').replace(/, ([^,]*)$/, ' e $1');
   let line: string;
-  if (p.kind === 'favor') line = mine ? `Faz o teu ${unitText(s, mine.unit)}` : `Fazes o ${unitText(s, back!.unit)}`;
+  if (p.kind === 'favor') line = mine ? `Faz ${article(mine.unit, 'teu')} ${unitText(s, mine.unit)}` : `Fazes ${article(back!.unit)} ${unitText(s, back!.unit)}`;
   else {
     const sameDay = mine && back && mine.unit.day === back.unit.day;
     const what = sameDay

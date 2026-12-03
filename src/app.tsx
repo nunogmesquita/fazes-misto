@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { parsePmt, PmtParseError } from './parse/pmt';
 import type { Schedule } from './parse/types';
 import type { Family, Unit } from './engine/model';
-import { buildCtx } from './engine/rules';
+import { buildCtx, type Prefs } from './engine/rules';
 import { search, type Proposal, type Request } from './engine/search';
 import { check } from './engine/rules';
 import { dayLong, initials, prettyName } from './engine/text';
@@ -15,6 +15,16 @@ import { Brand, Coffee, NameScreen, UploadScreen } from './ui/screens';
 
 const KEY_HTML = 'fazes-misto:escala';
 const KEY_ME = 'fazes-misto:nome';
+const KEY_PREFS = 'fazes-misto:preferencias';
+
+function loadPrefs(): Prefs {
+  try {
+    const p = JSON.parse(localStorage.getItem(KEY_PREFS) ?? '{}');
+    return { doubles: p.doubles === true, nights: p.nights === true };
+  } catch {
+    return { doubles: false, nights: false };
+  }
+}
 
 type Layout = 'phone' | 'tablet' | 'desktop';
 
@@ -96,7 +106,12 @@ const FAMILY_NAME: Record<Family, string> = { M: 'manhã', T: 'tarde', N: 'noite
 
 function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: Schedule; me: number; onChangePerson: () => void; onNewFile: () => void; onHome: () => void }) {
   const layout = useLayout();
-  const ctx = useMemo(() => buildCtx(schedule), [schedule]);
+  const [prefs, setPrefs] = useState(loadPrefs);
+  const ctx = useMemo(() => buildCtx(schedule, { today: new Date(), me, prefs }), [schedule, me, prefs]);
+  const changePrefs = (p: Prefs) => {
+    try { localStorage.setItem(KEY_PREFS, JSON.stringify(p)); } catch { /* keep in memory only */ }
+    setPrefs(p);
+  };
   const person = ctx.people[me];
 
   const [day, setDay] = useState<number | null>(null);
@@ -181,6 +196,9 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
       counts={counts}
       days={days}
       setDays={setDays}
+      firstDay={ctx.firstDay}
+      prefs={prefs}
+      setPrefs={changePrefs}
       hideModes={layout !== 'phone'}
     />
   );
@@ -223,13 +241,14 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
           </div>
         </div>
         {layout === 'phone' && <p class="muted">{schedule.month.name} {schedule.year}</p>}
+        {ctx.firstDay > schedule.days.length && <p class="muted">Esta escala já passou: não há turnos para trocar.</p>}
         {preview && (
           <div class="seg compare" role="group" aria-label="A tua escala antes ou depois da troca aberta">
             <button aria-pressed={!showAfter} onClick={() => setShowAfter(false)}>Antes</button>
             <button aria-pressed={showAfter} onClick={() => setShowAfter(true)}>Depois da troca</button>
           </div>
         )}
-        <Calendar schedule={schedule} cells={preview && showAfter ? preview.cells : person.cells} selected={day} highlight={changed} long={layout === 'desktop'} onPick={pickDay} />
+        <Calendar schedule={schedule} cells={preview && showAfter ? preview.cells : person.cells} marks={person.marks} selected={day} highlight={changed} firstDay={ctx.firstDay} long={layout === 'desktop'} onPick={pickDay} />
         {preview && <p class="muted" style={{ fontSize: '14px' }}>Com contorno: os teus dias que mudam com a troca aberta.</p>}
         {layout === 'phone' && day !== null && !sheet && results && (
           <button class="primary" onClick={() => setShowResults(true)}>Ver trocas de {dayLong(schedule, day).toLowerCase()}</button>

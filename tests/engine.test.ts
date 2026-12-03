@@ -138,17 +138,17 @@ describe('search on the real (anonymised) December', () => {
 
   it('writes a readable PT-PT message', () => {
     const r = search(ctx, { kind: 'largar', me, unit: m17 }, { budgetMs: 200 });
-    expect(message(real, r.direta[0], me)).toMatch(/^Olá \S+! Preciso de uma troca tua\. Consegues fazer-me o M de qui 17 e eu faço o teu M de \S+ \d+\? Obrigada!$/);
-    expect(message(real, r.favores[0], me)).toMatch(/^Olá \S+! Preciso de um favor teu\. Consegues fazer-me o M de qui 17\? Obrigada!$/);
+    expect(message(real, r.direta[0], me)).toMatch(/^Olá \S+! Preciso de uma troca tua\. Consegues fazer-me a M de qui 17 e eu faço a tua M de \S+ \d+\? Obrigada!$/);
+    expect(message(real, r.favores[0], me)).toMatch(/^Olá \S+! Preciso de um favor teu\. Consegues fazer-me a M de qui 17\? Obrigada!$/);
     expect(message(real, r.indireta[0], me)).toMatch(/^Olá! Preciso de uma troca e só dá se for entre nós 3:\n• M de qui 17: Eu → /);
   });
 
   it('writes the "Quero" message around the shift she wants', () => {
     const r = search(ctx, { kind: 'quero', me, day: 12, family: 'M' }, { budgetMs: 200 });
     const same = r.direta.find((p) => p.moves.every((m) => m.unit.day === 12))!;
-    expect(message(real, same, me, 'give')).toMatch(/^Olá \S+! Preciso de uma troca tua\. Consegues dar-me o teu M de sáb 12 e eu faço-te o meu T nesse dia\? Obrigada!$/);
+    expect(message(real, same, me, 'give')).toMatch(/^Olá \S+! Preciso de uma troca tua\. Consegues dar-me a tua M de sáb 12 e eu faço-te a minha T nesse dia\? Obrigada!$/);
     const fav = r.hardcore.find((p) => p.kind === 'favor');
-    if (fav) expect(message(real, fav, me, 'give')).toMatch(/^Olá \S+! Se te der jeito, posso fazer o teu M de sáb 12\. Queres\? Obrigada!$/);
+    if (fav) expect(message(real, fav, me, 'give')).toMatch(/^Olá \S+! Se te der jeito, posso fazer a tua M de sáb 12\. Queres\? Obrigada!$/);
   });
 });
 
@@ -178,5 +178,59 @@ describe('weekend and holiday preference', () => {
     const unit = ctx.people[me].units.find((u) => u.family === 'M' && u.day === 17)!;
     const r = search(ctx, { kind: 'largar', me, unit }, { budgetMs: 200 });
     expect(r.direta.every((p) => p.similar === null)).toBe(true);
+  });
+});
+
+describe('past days', () => {
+  const me = idx('NOÉMIA VALENTE');
+
+  it('drops every shift before today, for everyone', () => {
+    const c = buildCtx(real, { today: new Date(2026, 11, 14, 18) });
+    expect(c.firstDay).toBe(14);
+    expect(c.people.flatMap((p) => p.units).every((u) => u.day >= 14)).toBe(true);
+    const unit = c.people[me].units.find((u) => u.family === 'M' && u.day === 17)!;
+    const r = search(c, { kind: 'largar', me, unit }, { budgetMs: 300 });
+    for (const p of [...r.direta, ...r.indireta, ...r.hardcore]) for (const m of p.moves) expect(m.unit.day).toBeGreaterThanOrEqual(14);
+  });
+
+  it('keeps the whole month before it starts and nothing after it ends', () => {
+    expect(buildCtx(real, { today: new Date(2026, 10, 3) }).firstDay).toBe(1);
+    expect(buildCtx(real, { today: new Date(2027, 0, 1) }).firstDay).toBe(real.days.length + 1);
+  });
+});
+
+describe('my preferences', () => {
+  const s = mini({
+    A: ['M', 'DC', 'S6', 'N8', 'DC', 'DC'],
+    B: ['T59', 'S6', 'N8', 'M', 'DC', 'DC'],
+  });
+  const run = (doubles: boolean, nights: boolean) => {
+    const c = buildCtx(s, { me: 0, prefs: { doubles, nights } });
+    c.people[0].families.add('T').add('MT');
+    const [A, B] = c.people;
+    const get = (family: string, day: number) => check(c, A, [], [B.units.find((u) => u.family === family && u.day === day)!]);
+    return { mt: get('T', 1), night: get('N', 2) };
+  };
+
+  it('blocks new double shifts and back-to-back nights unless accepted', () => {
+    const no = run(false, false);
+    expect(no.mt).toMatchObject({ ok: false, why: 'duplo' });
+    expect(no.night.ok).toBe(false);
+    expect(run(false, true).mt.ok).toBe(false);
+  });
+
+  it('an accepted double is not flagged as a concession', () => {
+    expect(run(true, false).mt).toMatchObject({ ok: true, relax: [] });
+  });
+
+  it('back-to-back nights depend only on their own checkbox', () => {
+    const night = buildCtx(s).people[1].units.find((u) => u.family === 'N')!;
+    const take = (nights: boolean) => {
+      const c = buildCtx(s, { me: 0, prefs: { doubles: false, nights } });
+      return check(c, c.people[0], [], [night]);
+    };
+    // B's night of day 2 runs straight into A's night of day 3.
+    expect(take(false)).toMatchObject({ ok: false, why: 'noites' });
+    expect(take(true).ok).toBe(true);
   });
 });

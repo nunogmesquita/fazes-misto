@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { buildCtx } from '../src/engine/rules';
 import { parsePmt, parseWindows, toMinutes, type Schedule } from '../src/parse/pmt';
 
 const html = readFileSync(join(import.meta.dirname, 'fixtures/pmt-dez-2026.html'), 'utf8');
@@ -34,20 +35,21 @@ describe('parsePmt — header', () => {
 
 describe('parsePmt — people', () => {
   it('has 45 people × 31 day cells', () => {
-    expect(s.people).toHaveLength(45);
+    expect(s.people).toHaveLength(44); // 45 rows minus the author
     for (const p of s.people) expect(p.cells).toHaveLength(31);
   });
 
   it('parses idx, mec and name', () => {
-    expect(s.people[0]).toMatchObject({ idx: 0, mec: '900001', name: 'ALICE ALVES' });
+    expect(s.people[0]).toMatchObject({ idx: 1, mec: '900038', name: 'DIANA NOGUEIRA' });
+    expect(s.people.some((p) => p.name === 'ALICE ALVES')).toBe(false); // drew up the schedule
     expect(s.people.at(-1)!.idx).toBe(46); // gaps in numbering are kept
   });
 
   it('splits double-code cells', () => {
-    const p = s.people[1];
+    const p = s.people[0];
     expect(p.cells[0]).toEqual(['Fer']);
     expect(p.cells[2]).toEqual(['M', 'T64']);
-    const q = s.people[2];
+    const q = s.people[1];
     expect(q.cells[9]).toEqual(['N8', 'S6']);
     expect(q.cells[12]).toEqual(['N8', 'T59']);
   });
@@ -144,5 +146,27 @@ describe('helpers', () => {
 
   it('rejects non-PMT input', () => {
     expect(() => parsePmt('<html><body><p>olá</p></body></html>')).toThrow(/mês/);
+  });
+});
+
+describe('cell colours and the boss', () => {
+  const row = (head: string, cells: string[]) => `<tr><td>${head}</td><td></td><td></td><td></td>${cells.join('')}</tr>`;
+  const td = (text: string, colour?: string) => `<td${colour ? ` style="background:${colour};"` : ''}>${text}</td>`;
+  const html = `<table>
+    <tr><td>Dezembro</td><td></td><td></td>${[1, 2, 3, 4, 5].map((d) => td(String(d))).join('')}</tr>
+    <tr><td>2026</td><td></td><td></td>${['T', 'Q', 'Q', 'S', 'S'].map((d) => td(d)).join('')}</tr>
+    ${row('000 100 CHEFE TESTE', [td('M'), td('M'), td('M'), td('M'), td('M')])}
+    ${row('001 101 ANA TESTE', [td('M2', '#008000'), td('M', '#80FF80'), td('M', '#9966FF'), td('DC', '#FF8080'), td('T59', '#FF80FF')])}
+    <tr><td>Horário elaborado por CHEFE TESTE em .</td></tr></table>`;
+
+  it('leaves out whoever drew up the schedule', () => {
+    expect(parsePmt(html).people.map((p) => p.name)).toEqual(['ANA TESTE']);
+  });
+
+  it('reads vacation over the written shift, and marks days that cannot change', () => {
+    const [ana] = parsePmt(html).people;
+    expect(ana.cells).toEqual([['Fe'], ['M'], ['M'], ['DC'], ['T59']]);
+    expect(ana.marks).toEqual([undefined, 'reabilitacao', 'gestao', 'aniversario', undefined]);
+    expect(buildCtx(parsePmt(html)).people[0].units.map((u) => u.day)).toEqual([5]);
   });
 });

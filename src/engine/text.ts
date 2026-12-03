@@ -36,25 +36,27 @@ export function initials(name: string): string {
 export const dayShort = (s: Schedule, d: number) => `${WEEKDAY[s.days[d - 1].weekday]} ${d}`;
 export const dayLong = (s: Schedule, d: number) => `${WEEKDAY_LONG[s.days[d - 1].weekday]}, ${d}`;
 
-export function unitLabel(s: Schedule, u: Unit): string {
-  const name = u.family === 'N' ? 'a noite' : u.family === 'MT' ? 'o misto' : `o ${u.family}`;
-  return `${name} de ${dayShort(s, u.day)}`;
-}
+/** Shifts are feminine ("a M", "a T", "a noite"); only "o misto" is masculine. */
+const shiftName = (u: Unit) => (u.family === 'N' ? 'noite' : u.family === 'MT' ? 'misto' : u.family);
 
-/** "o M de qui 17" / "a noite de sex 4", optionally with a possessive ("o teu M…", "a tua noite…"). */
-function withArticle(s: Schedule, u: Unit, owner?: 'meu' | 'teu') {
-  const fem = u.family === 'N';
+/** "a tua", "o meu", or just the article. */
+export function article(u: Unit, owner?: 'meu' | 'teu') {
+  const fem = u.family !== 'MT';
   const poss = owner ? ` ${owner === 'teu' ? (fem ? 'tua' : 'teu') : fem ? 'minha' : 'meu'}` : '';
-  return `${fem ? 'a' : 'o'}${poss} ${unitLabel(s, u).replace(/^(o|a) /, '')}`;
+  return `${fem ? 'a' : 'o'}${poss}`;
 }
 
-/** Just the shift, for same-day swaps: "o teu T", "a minha noite". */
-function shiftOnly(u: Unit, owner: 'meu' | 'teu') {
-  const fem = u.family === 'N';
-  const poss = owner === 'teu' ? (fem ? 'tua' : 'teu') : fem ? 'minha' : 'meu';
-  const what = u.family === 'N' ? 'noite' : u.family === 'MT' ? 'misto' : u.family;
-  return `${fem ? 'a' : 'o'} ${poss} ${what}`;
+export function unitLabel(s: Schedule, u: Unit): string {
+  return `${article(u)} ${shiftName(u)} de ${dayShort(s, u.day)}`;
 }
+
+/** "a M de qui 17" / "a noite de sex 4", optionally with a possessive ("a tua M…", "o meu misto…"). */
+function withArticle(s: Schedule, u: Unit, owner?: 'meu' | 'teu') {
+  return `${article(u, owner)} ${shiftName(u)} de ${dayShort(s, u.day)}`;
+}
+
+/** Just the shift, for same-day swaps: "a tua T", "a minha noite". */
+const shiftOnly = (u: Unit, owner: 'meu' | 'teu') => `${article(u, owner)} ${shiftName(u)}`;
 
 /**
  * Ready-to-paste WhatsApp text for a proposal, written from the requester's side.

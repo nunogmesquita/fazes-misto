@@ -1,5 +1,5 @@
-import type { Schedule } from '../parse/types';
-import { describe, look } from './cells';
+import type { DayMark, Schedule } from '../parse/types';
+import { describe, look, MARK_LABEL } from './cells';
 import { holidayName } from './holidays';
 
 const WD = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
@@ -10,14 +10,17 @@ const WD_TITLE = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', '
 interface Props {
   schedule: Schedule;
   cells: string[][];
+  marks?: (DayMark | undefined)[];
   selected: number | null;
   highlight?: Set<number>;
   long?: boolean;
+  /** Days before this one are past and cannot be picked. */
+  firstDay?: number;
   /** Leave out for a read-only calendar. */
   onPick?: (day: number) => void;
 }
 
-export function Calendar({ schedule, cells, selected, highlight, long, onPick }: Props) {
+export function Calendar({ schedule, cells, marks, selected, highlight, long, firstDay = 1, onPick }: Props) {
   // Monday-first grid: JS weekday 1 (Mon) → column 0.
   const lead = (schedule.days[0].weekday + 6) % 7;
   const total = Math.ceil((lead + cells.length) / 7) * 7;
@@ -31,16 +34,17 @@ export function Calendar({ schedule, cells, selected, highlight, long, onPick }:
         const day = schedule.days[d - 1];
         const hol = day.kind === 'holiday' ? holidayName(schedule.year, schedule.month.number, d) ?? 'Feriado' : null;
         const what = describe(cells[d - 1], schedule.legend);
+        const mark = marks?.[d - 1] ? MARK_LABEL[marks[d - 1]!] : null;
         const col = k % 7;
-        const cls = ['tile', l.cls, hol ? 'hol' : '', selected === d ? 'sel' : '', highlight?.has(d) ? 'hl' : ''].join(' ');
+        const cls = ['tile', l.cls, hol ? 'hol' : '', selected === d ? 'sel' : '', highlight?.has(d) ? 'hl' : '', d < firstDay ? 'past' : ''].join(' ');
         return (
           <button
             key={k}
             class={cls}
-            disabled={l.away}
+            disabled={l.away || d < firstDay}
             tabIndex={onPick ? undefined : -1}
             aria-pressed={selected === d}
-            aria-label={`${WD_NAME[day.weekday]} ${d}${hol ? `, feriado: ${hol}` : ''}. ${what}`}
+            aria-label={`${WD_NAME[day.weekday]} ${d}${hol ? `, feriado: ${hol}` : ''}. ${what}${mark ? `. ${mark}` : ''}`}
             onClick={onPick && (() => onPick(d))}
           >
             <span class="d">{d}</span>
@@ -49,6 +53,7 @@ export function Calendar({ schedule, cells, selected, highlight, long, onPick }:
               <b>{WD_TITLE[day.weekday]}, {d} de {schedule.month.name.toLowerCase()}</b>
               {hol && <span class="tip-hol">Feriado · {hol}</span>}
               <span>{what}</span>
+              {mark && <span class="tip-hol">{mark}</span>}
             </span>
           </button>
         );

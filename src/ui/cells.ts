@@ -1,4 +1,4 @@
-import type { Legend } from '../parse/types';
+import type { DayMark, Legend } from '../parse/types';
 import { LOCKED_CODES, M_CODES, OFF_CODES, T_CODES, type Family } from '../engine/model';
 
 const isShift = (c: string) => M_CODES.has(c) || T_CODES.has(c) || c === 'S6' || c === 'N8' || LOCKED_CODES.has(c);
@@ -31,6 +31,13 @@ export function look(cell: string[]): TileLook {
   if (hasT) return { cls: 'T', label: 'T', hours: '14:30–21:30', away: false };
   return { cls: 'off', label: cell.find((c) => OFF_CODES.has(c)) ?? '—', hours: '', away: false };
 }
+
+export const MARK_LABEL: Record<DayMark, string> = {
+  reabilitacao: 'Reabilitação',
+  gestao: 'Gestão',
+  fixo: 'Não se troca',
+  aniversario: 'Aniversário',
+};
 
 /** Swatch class + text for a family. */
 export const famSw: Record<Family, { cls: string; text: string }> = {

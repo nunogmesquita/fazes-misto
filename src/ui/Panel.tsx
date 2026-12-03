@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks';
 import type { Schedule } from '../parse/types';
 import type { Family, Unit } from '../engine/model';
-import type { PersonCtx } from '../engine/rules';
+import type { PersonCtx, Prefs } from '../engine/rules';
 import { dayLong } from '../engine/text';
-import { FAMILY_HOURS, famSw, look } from './cells';
+import { FAMILY_HOURS, famSw, look, MARK_LABEL } from './cells';
 import { holidayName } from './holidays';
 import { Bolt, Calendar, Chain, Swap } from './icons';
 
@@ -15,6 +15,7 @@ const FAMILY_NAME: Record<Family, string> = { M: 'Manhã', T: 'Tarde', N: 'Noite
 export const unitsOn = (p: PersonCtx, day: number) => p.units.filter((u) => u.parts.some((x) => x.day === day));
 
 export function wantable(p: PersonCtx, day: number): Family[] {
+  if (p.marks[day - 1]) return [];
   const mine = new Set(unitsOn(p, day).filter((u) => u.day === day).map((u) => u.family));
   return (['M', 'T', 'N'] as Family[]).filter((f) => p.families.has(f) && !mine.has(f));
 }
@@ -34,6 +35,9 @@ interface Props {
   counts: Record<Mode, number> | null;
   days: Set<number> | null;
   setDays: (d: Set<number> | null) => void;
+  firstDay: number;
+  prefs: Prefs;
+  setPrefs: (p: Prefs) => void;
   /** Tablet/desktop: the results panel's tabs already pick the mode, so the buttons are left out. */
   hideModes?: boolean;
 }
@@ -43,6 +47,7 @@ export function Panel(p: Props) {
   const units = unitsOn(p.me, p.day);
   const wants = wantable(p.me, p.day);
   const l = look(p.me.cells[p.day - 1]);
+  const mark = p.me.marks[p.day - 1];
   const ready = p.action === 'largar' ? !!p.unit : !!p.family;
   const filterLabel = p.action === 'largar' ? 'Dias que aceito em troca' : 'Turnos que dou em troca';
 
@@ -59,6 +64,7 @@ export function Panel(p: Props) {
         <div>
           <b>{dayLong(p.schedule, p.day)}</b>
           <span class="muted">{l.hours || (l.cls === 'off' ? 'Folga' : '')}</span>
+          {mark && <span class="muted">{MARK_LABEL[mark]}</span>}
           {p.schedule.days[p.day - 1].kind === 'holiday' && (
             <span class="muted">Feriado · {holidayName(p.schedule.year, p.schedule.month.number, p.day) ?? 'municipal'}</span>
           )}
@@ -80,7 +86,7 @@ export function Panel(p: Props) {
           ))}
         </div>
       )}
-      {p.action === 'largar' && units.length === 0 && <p class="muted">Neste dia não tens turno para largar. MT22 não se troca.</p>}
+      {p.action === 'largar' && units.length === 0 && <p class="muted">{mark ? 'Este dia não se troca.' : 'Neste dia não tens turno para largar. MT22 não se troca.'}</p>}
 
       {p.action === 'quero' && (
         <div class="choices" role="group" aria-label="Que turno queres">
@@ -92,6 +98,21 @@ export function Panel(p: Props) {
           ))}
         </div>
       )}
+
+      <div class="prefs" role="group" aria-label="O que aceito fazer">
+        {p.me.families.has('M') && (p.me.families.has('T') || p.me.families.has('N')) && (
+          <label>
+            <input type="checkbox" checked={p.prefs.doubles} onChange={(e) => p.setPrefs({ ...p.prefs, doubles: e.currentTarget.checked })} />
+            <span>Posso fazer turnos duplos <small class="muted">MT ou MN</small></span>
+          </label>
+        )}
+        {p.me.families.has('N') && (
+          <label>
+            <input type="checkbox" checked={p.prefs.nights} onChange={(e) => p.setPrefs({ ...p.prefs, nights: e.currentTarget.checked })} />
+            <span>Aceito noites seguidas</span>
+          </label>
+        )}
+      </div>
 
       {!p.hideModes && (
         <div class="modes">
@@ -117,7 +138,7 @@ export function Panel(p: Props) {
                 <button
                   key={d.d}
                   aria-pressed={on}
-                  disabled={d.d === p.day}
+                  disabled={d.d === p.day || d.d < p.firstDay}
                   onClick={() => {
                     const next = new Set(p.days ?? []);
                     if (on) next.delete(d.d); else next.add(d.d);

@@ -73,7 +73,7 @@ export function PersonSchedule({ ctx, p, me, start, onClose }: Props) {
           <button aria-pressed={after} onClick={() => setAfter(true)}>Depois da troca</button>
         </div>
 
-        <Calendar schedule={s} cells={after ? afterCells : person.cells} selected={null} highlight={changed} />
+        <Calendar schedule={s} cells={after ? afterCells : person.cells} marks={person.marks} selected={null} highlight={changed} />
         <p class="muted" style={{ fontSize: '14px' }}>Os dias com contorno são os que mudam.</p>
       </div>
     </div>

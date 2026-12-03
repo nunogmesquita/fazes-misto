@@ -4,6 +4,7 @@ import type {
   CoverageTarget,
   Day,
   DayKind,
+  DayMark,
   Person,
   Restriction,
   RestrictionKind,
@@ -40,6 +41,26 @@ const norm = (s: string | null | undefined) => (s ?? '').replace(/ /g, ' ').rep
 const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const cellsOf = (tr: Element) => Array.from(tr.children) as HTMLElement[];
 const textOf = (el: Element | undefined) => norm(el?.textContent);
+
+/** Cell background colours used by the ward. Others carry no meaning for swaps. */
+const VACATION_COLOUR = '#008000';
+const MARK_COLOURS: Record<string, DayMark> = {
+  '#80ff80': 'reabilitacao',
+  '#9966ff': 'gestao',
+  '#cc6600': 'fixo',
+  '#ff8080': 'aniversario',
+};
+
+const colourOf = (cell: Element) =>
+  /background(?:-color)?\s*:\s*(#[0-9a-f]{6})/i.exec(cell.getAttribute('style') ?? '')?.[1].toLowerCase() ?? '';
+
+/** The colour wins over what is written: green is vacation and a birthday is a rest day, whatever the code. */
+function codesOf(cell: Element): string[] {
+  const colour = colourOf(cell);
+  if (colour === VACATION_COLOUR) return ['Fe'];
+  if (MARK_COLOURS[colour] === 'aniversario') return ['DC'];
+  return textOf(cell).split(' ').filter(Boolean);
+}
 
 function dayKind(cell: Element): DayKind {
   const cls = cell.className;
@@ -91,9 +112,15 @@ export function parsePmt(html: string): Schedule {
       idx: Number(m[1]),
       mec: m[2],
       name: m[3],
-      cells: dayCells.map((c) => textOf(c).split(' ').filter(Boolean)),
+      cells: dayCells.map(codesOf),
+      marks: dayCells.map((c) => MARK_COLOURS[colourOf(c)]),
     });
   }
+
+  // Whoever drew up the schedule is the boss and takes no part in swaps.
+  const author = rows.map((tr) => /elaborado por (.+?) em\b/i.exec(norm(tr.textContent))?.[1]).find(Boolean);
+  const boss = author ? people.findIndex((p) => fold(p.name) === fold(author)) : -1;
+  if (boss >= 0) people.splice(boss, 1);
 
   // --- Coverage target: rows after "DISTRIBUICAO" with M/T/S/N in the 4th cell.
   const coverageTarget = { M: [], T: [], S: [], N: [] } as CoverageTarget;

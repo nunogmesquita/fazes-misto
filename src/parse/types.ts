@@ -32,6 +32,9 @@ export interface Legend {
   absences: AbsenceDef[];
 }
 
+/** A day the report paints to say nothing on it can change hands. */
+export type DayMark = 'reabilitacao' | 'gestao' | 'fixo' | 'aniversario';
+
 export interface Person {
   /** Row number shown in the export ("000", "001", … — may have gaps). */
   idx: number;
@@ -40,6 +43,8 @@ export interface Person {
   name: string;
   /** One entry per day of month; each holds 0, 1 or 2 codes (e.g. ["M", "T64"]). */
   cells: string[][];
+  /** Per day, same indexing as `cells`. */
+  marks?: (DayMark | undefined)[];
 }
 
 /**

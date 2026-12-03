@@ -1,4 +1,4 @@
-import type { Schedule, WeekWindows } from '../parse/types';
+import type { DayMark, Schedule, WeekWindows } from '../parse/types';
 import { toMinutes } from '../parse/pmt';
 import {
   type Family, type ShiftTimes, type Unit,
@@ -11,6 +11,14 @@ export const MIN_REST = 630;
 
 export type Relax = 'misto' | 'descanso';
 
+/** What the requester is willing to do. Only set on their own PersonCtx. */
+export interface Prefs {
+  /** Double shifts on one day: M+T or M+N. */
+  doubles: boolean;
+  /** A night starting the day the previous one ends. */
+  nights: boolean;
+}
+
 export interface PersonCtx {
   idx: number;
   name: string;
@@ -18,7 +26,9 @@ export interface PersonCtx {
   units: Unit[];
   families: Set<Family>;
   windows: WeekWindows | null;
-  base: { mistos: number; shortGaps: number };
+  base: { mistos: number; shortGaps: number; morningNights: number };
+  prefs?: Prefs;
+  marks: (DayMark | undefined)[];
 }
 
 export interface Ctx {
@@ -27,13 +37,31 @@ export interface Ctx {
   people: PersonCtx[];
   /** JS weekday per day (index = day - 1). */
   weekdays: number[];
+  /** First day (1-based) that can still change hands; earlier ones are past. */
+  firstDay: number;
 }
 
 const isBlocking = (c: string) =>
   !OFF_CODES.has(c) && !M_CODES.has(c) && !T_CODES.has(c) && !LOCKED_CODES.has(c) && c !== 'S6' && c !== 'N8';
 
+const isMisto = (c: string[]) => c.some((x) => M_CODES.has(x)) && c.some((x) => T_CODES.has(x));
+const isMorningNight = (c: string[]) => c.some((x) => M_CODES.has(x)) && c.includes('S6');
+const isDouble = (c: string[]) => isMisto(c) || isMorningNight(c);
+const isBackToBack = (c: string[]) => c.includes('N8') && c.includes('S6');
+
+/** Does some day match `f` after the swap that did not before? */
+const appears = (before: string[][], after: string[][], f: (c: string[]) => boolean, skip?: Set<number>) =>
+  after.some((c, i) => f(c) && !f(before[i]) && !skip?.has(i + 1));
+
+function dayOne(schedule: Schedule, today: Date) {
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const i = schedule.days.findIndex((d) => new Date(schedule.year, schedule.month.number - 1, d.d).getTime() >= start);
+  return i < 0 ? schedule.days.length + 1 : i + 1;
+}
+
 function stats(cells: string[][], times: ShiftTimes) {
-  const mistos = cells.filter((c) => c.some((x) => M_CODES.has(x)) && c.some((x) => T_CODES.has(x))).length;
+  const mistos = cells.filter(isMisto).length;
+  const morningNights = cells.filter(isMorningNight).length;
   const iv = intervals(cells, times);
   let shortGaps = 0;
   let overlap = false;
@@ -44,10 +72,18 @@ function stats(cells: string[][], times: ShiftTimes) {
     if (gap > 0 && gap < MIN_REST) shortGaps++;
     blockEnd = i.end;
   }
-  return { mistos, shortGaps, overlap };
+  return { mistos, shortGaps, morningNights, overlap };
 }
 
-export function buildCtx(schedule: Schedule): Ctx {
+export interface CtxOptions {
+  /** Shifts before this date cannot change hands. Leave out to allow every day. */
+  today?: Date;
+  me?: number;
+  prefs?: Prefs;
+}
+
+export function buildCtx(schedule: Schedule, opts: CtxOptions = {}): Ctx {
+  const firstDay = opts.today ? dayOne(schedule, opts.today) : 1;
   const times = shiftTimes(schedule);
   const people = schedule.people.map((p, i): PersonCtx => {
     const r = schedule.restrictions.find((x) => x.mec === p.mec && x.windows);
@@ -56,13 +92,15 @@ export function buildCtx(schedule: Schedule): Ctx {
       idx: i,
       name: p.name,
       cells: p.cells,
-      units: unitsOf(p.cells),
+      marks: p.marks ?? [],
+      units: unitsOf(p.cells).filter((u) => u.day >= firstDay && !u.parts.some((x) => p.marks?.[x.day - 1])),
+      prefs: i === opts.me ? opts.prefs : undefined,
       families: familiesWorked(p.cells),
       windows: r?.windows ?? null,
-      base: { mistos: s.mistos, shortGaps: s.shortGaps },
+      base: { mistos: s.mistos, shortGaps: s.shortGaps, morningNights: s.morningNights },
     };
   });
-  return { schedule, times, people, weekdays: schedule.days.map((d) => d.weekday) };
+  return { schedule, times, people, weekdays: schedule.days.map((d) => d.weekday), firstDay };
 }
 
 export type Verdict = { ok: false; why: string } | { ok: true; relax: Relax[]; cells: string[][] };
@@ -75,6 +113,7 @@ export function check(ctx: Ctx, p: PersonCtx, outs: Unit[], ins: Unit[]): Verdic
     if (!p.families.has(u.family)) return { ok: false, why: 'familia' };
     for (const part of u.parts) {
       const cell = cells[part.day - 1];
+      if (p.marks[part.day - 1]) return { ok: false, why: 'fixo' };
       if (!cell || cell.some(isBlocking)) return { ok: false, why: 'ausente' };
       if (cell.some((c) => LOCKED_CODES.has(c))) return { ok: false, why: 'sobreposicao' };
     }
@@ -97,7 +136,16 @@ export function check(ctx: Ctx, p: PersonCtx, outs: Unit[], ins: Unit[]): Verdic
   const s = stats(cells, ctx.times);
   if (s.overlap) return { ok: false, why: 'sobreposicao' };
   const relax: Relax[] = [];
-  if (s.mistos > p.base.mistos) relax.push('misto');
-  if (s.shortGaps > p.base.shortGaps) relax.push('descanso');
+  let shortGaps = s.shortGaps - p.base.shortGaps;
+  if (p.prefs) {
+    // Swapping a whole misto day for another is not a new double shift.
+    const wholeDays = new Set(ins.filter((u) => u.family === 'MT').map((u) => u.day));
+    if (!p.prefs.doubles && appears(p.cells, cells, isDouble, wholeDays)) return { ok: false, why: 'duplo' };
+    if (!p.prefs.nights && appears(p.cells, cells, isBackToBack)) return { ok: false, why: 'noites' };
+    // Accepted doubles are not a concession: neither the extra misto nor the M→N gap counts.
+    if (p.prefs.doubles) shortGaps -= s.morningNights - p.base.morningNights;
+  }
+  if (s.mistos > p.base.mistos && !p.prefs?.doubles) relax.push('misto');
+  if (shortGaps > 0) relax.push('descanso');
   return { ok: true, relax, cells };
 }
