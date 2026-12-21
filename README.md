@@ -4,7 +4,7 @@ Encontra com quem trocar um turno, a partir da escala mensal exportada do PMT (a
 
 1. Carrega a escala do mês (fica só no teu aparelho — nada é enviado para lado nenhum). O ecrã inicial mostra os passos, com ou sem comentários. Sem comentários: «Horário Realizado» → Exportar. Para ter os comentários: no Chrome, abre «Editar PMT», guarda com ⌘S / Ctrl+S como «Página Web, completa» e carrega `Editar PMT_files/PMTLinhas_N.html`.
 2. Escolhe o teu nome.
-3. Toca num dia: **Largar** um turno teu, ou **Quero** um turno nesse dia.
+3. Toca num dia: **Largar** um turno teu, ou **Quero** um turno nesse dia. Se já tens outro turno nesse dia (ex.: M e queres T), aparecem as duas hipóteses: ficar com os dois (MT, mesmo com «Posso fazer turnos duplos» desligada, porque foste tu a pedir) ou dar a M pela T.
 4. Escolhe o modo:
    - **Direta** — troca com uma colega, mesmo tipo de turno (ou turnos diferentes no mesmo dia).
    - **Indireta** — troca em cadeia de 3 a 5 pessoas; toda a gente fica com o mesmo número de turnos.
@@ -43,7 +43,7 @@ Duas opções definem o que tu aceitas (começam desligadas e ficam guardadas no
 As outras cores são ignoradas. Num dia que não se troca, nada sai nem entra. 
 ### Comentários
 
-Só vêm na página «Editar PMT», não no relatório. Aparecem no dia e nas trocas que tocam nesse dia, e não vão na mensagem.
+Só vêm na página «Editar PMT», não no relatório. Aparecem no dia e nas trocas que tocam nesse dia, e não vão na mensagem. Os comentários nos teus próprios dias só são mostrados: a decisão é tua (as cores continuam a valer).
 
 | Comentário | Efeito |
 |---|---|

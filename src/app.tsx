@@ -3,8 +3,7 @@ import { parsePmt, PmtParseError } from './parse/pmt';
 import type { Schedule } from './parse/types';
 import { type Family, type Unit, unitKey } from './engine/model';
 import { buildCtx, type Prefs } from './engine/rules';
-import { search, type Proposal, type Request } from './engine/search';
-import { check } from './engine/rules';
+import { checkProposal, search, type Proposal, type Request } from './engine/search';
 import { dayLong, initials, prettyName } from './engine/text';
 import { Calendar } from './ui/Calendar';
 import { famSw } from './ui/cells';
@@ -200,7 +199,7 @@ function Main({ schedule, me, onChangePerson, onNewFile, onHome }: { schedule: S
   const preview = useMemo(() => {
     // Ignore a card left over from an earlier search (e.g. the phone results screen was closed).
     if (!openP || !results || ![results.direta, results.indireta, results.dever].some((l) => l.includes(openP))) return undefined;
-    const v = check(ctx, person, openP.moves.filter((m) => m.from === me).map((m) => m.unit), openP.moves.filter((m) => m.to === me).map((m) => m.unit));
+    const v = checkProposal(ctx, openP, me);
     if (!v.ok) return undefined;
     const days = new Set(v.cells.map((c, i) => (c.join(' ') !== person.cells[i].join(' ') ? i + 1 : 0)).filter(Boolean));
     return days.size ? { days, cells: v.cells } : undefined;

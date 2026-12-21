@@ -116,6 +116,11 @@ export function Panel(p: Props) {
         </div>
       )}
 
+      {p.action === 'quero' && p.family && (() => {
+        const instead = units.find((u) => u.day === p.day && u.family !== p.family && u.family !== 'MT');
+        return instead && <p class="muted">Já tens {FAMILY_NAME[instead.family].toLowerCase()} neste dia: aparecem trocas em que ficas com as duas e trocas em que dás a {FAMILY_NAME[instead.family].toLowerCase()} pela {FAMILY_NAME[p.family].toLowerCase()}.</p>;
+      })()}
+
       <div class="prefs" role="group" aria-label="O que aceito fazer">
         {p.me.families.has('M') && (p.me.families.has('T') || p.me.families.has('N')) && (
           <label>

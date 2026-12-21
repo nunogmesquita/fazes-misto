@@ -1,4 +1,4 @@
-import { type Family, type Unit, unitKey } from './model';
+import { type Family, type Unit, isWorking, unitKey } from './model';
 import { type Ctx, type PersonCtx, type Verdict, check } from './rules';
 
 export interface Move {
@@ -23,6 +23,16 @@ export interface Proposal {
    */
   similar: boolean | null;
   score: number;
+  /** The requester's day where a second shift is what she asked for (see `check`). */
+  doubleDay?: number;
+}
+
+/** One person's verdict on a proposal. */
+export function checkProposal(ctx: Ctx, p: Proposal, i: number): Verdict {
+  const person = ctx.people[i];
+  const outs = p.moves.filter((m) => m.from === i).map((m) => m.unit);
+  const ins = p.moves.filter((m) => m.to === i).map((m) => m.unit);
+  return check(ctx, person, outs, ins, person.prefs ? p.doubleDay : undefined);
 }
 
 interface RequestBase {
@@ -81,13 +91,15 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
     const k = `${p.idx}|${outs.map(unitKey).join(',')}|${ins.map(unitKey).join(',')}`;
     let v = memo.get(k);
     if (!v) {
-      v = check(ctx, p, outs, ins);
+      v = check(ctx, p, outs, ins, p.idx === me.idx ? doubleDay : undefined);
       if (v.ok && v.relax.length) v = { ok: false, why: 'relax' };
       memo.set(k, v);
     }
     return v.ok;
   };
   const withOk = (i: number) => !req.with || req.with.has(i);
+  /** "Quero" on a day she already works: a second shift that day is what she asked for. */
+  const doubleDay = req.kind === 'quero' && me.cells[req.day - 1]?.some((c) => isWorking([c])) ? req.day : undefined;
 
   const restDay = (d: number) => ctx.schedule.days[d - 1].kind !== 'weekday';
   /** Does each person get a day of the same kind (rest day or weekday) as the one they give? */
@@ -107,7 +119,7 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
     // Like for like (weekend for weekend, weekday for weekday, for everyone in it) comes first.
     const similar = kind === 'favor' ? null : likeForLike(moves);
     const score = (similar === false ? 1e6 : 0) + people.size * 100 + dist;
-    all.push({ id, kind, moves, size: people.size, dist, similar, score });
+    all.push({ id, kind, moves, size: people.size, dist, similar, score, doubleDay });
   };
 
   // --- What the requester gives and may get back -----------------------------------------
@@ -137,6 +149,7 @@ export function search(ctx: Ctx, req: Request, opts: SearchOptions = {}): Result
     const targets = others.flatMap((o) =>
       o.units.filter((y) => y.family === family && y.day === req.day).map((unit) => ({ owner: o, unit })),
     );
+    // On a day she already works (e.g. M when she asks for T) she may keep both, or hand that shift over.
     gives = me.units
       .filter((x) => x.family === family || (x.day === req.day && x.family !== 'MT' && family !== 'MT'))
       .filter((x) => !req.days || req.days.has(x.day));

@@ -30,7 +30,15 @@ export interface PersonCtx {
   prefs?: Prefs;
   marks: (DayMark | undefined)[];
   notes: (string | undefined)[];
+  /**
+   * Whether the comments bind this person ("Não mexer", "Não T", "M ou F").
+   * The requester's own comments are hers to overrule, so they are only shown.
+   */
+  obeysNotes: boolean;
 }
+
+/** "Não mexer" in a comment: nothing leaves or enters that day. */
+export const NO_TOUCH = /n[ãa]o mexer/i;
 
 export interface Ctx {
   schedule: Schedule;
@@ -105,13 +113,18 @@ export function buildCtx(schedule: Schedule, opts: CtxOptions = {}): Ctx {
   const people = schedule.people.map((p, i): PersonCtx => {
     const r = schedule.restrictions.find((x) => x.mec === p.mec && x.windows);
     const s = stats(p.cells, times);
+    const obeysNotes = i !== opts.me;
+    const notes = p.notes ?? [];
+    const marks = (p.marks ?? []).slice();
+    if (obeysNotes) notes.forEach((n, d) => { if (n && NO_TOUCH.test(n)) marks[d] ??= 'fixo'; });
     return {
       idx: i,
       name: p.name,
       cells: p.cells,
-      marks: p.marks ?? [],
-      notes: p.notes ?? [],
-      units: unitsOf(p.cells).filter((u) => u.day >= firstDay && unitStart(u, times) >= cutoff && !u.parts.some((x) => p.marks?.[x.day - 1])),
+      marks,
+      notes,
+      obeysNotes,
+      units: unitsOf(p.cells).filter((u) => u.day >= firstDay && unitStart(u, times) >= cutoff && !u.parts.some((x) => marks[x.day - 1])),
       prefs: i === opts.me ? opts.prefs : undefined,
       families: familiesWorked(p.cells),
       windows: r?.windows ?? null,
@@ -136,8 +149,12 @@ export function refuses(note: string | undefined, u: Unit, day: number): boolean
 
 export type Verdict = { ok: false; why: string } | { ok: true; relax: Relax[]; cells: string[][] };
 
-/** Is this person's month still valid after handing over `outs` and taking `ins`? */
-export function check(ctx: Ctx, p: PersonCtx, outs: Unit[], ins: Unit[]): Verdict {
+/**
+ * Is this person's month still valid after handing over `outs` and taking `ins`?
+ * `doubleDay`: the day the requester asked for a second shift on (e.g. "Quero T" on her M day),
+ * so a double there is what she wants, whatever her double-shift preference says.
+ */
+export function check(ctx: Ctx, p: PersonCtx, outs: Unit[], ins: Unit[], doubleDay?: number): Verdict {
   let cells = p.cells;
   for (const u of outs) cells = takeOut(cells, u);
   for (const u of ins) {
@@ -145,7 +162,7 @@ export function check(ctx: Ctx, p: PersonCtx, outs: Unit[], ins: Unit[]): Verdic
     for (const part of u.parts) {
       const cell = cells[part.day - 1];
       if (p.marks[part.day - 1]) return { ok: false, why: 'fixo' };
-      if (refuses(p.notes[part.day - 1], u, part.day)) return { ok: false, why: 'nota' };
+      if (p.obeysNotes && refuses(p.notes[part.day - 1], u, part.day)) return { ok: false, why: 'nota' };
       if (!cell || cell.some(isBlocking)) return { ok: false, why: 'ausente' };
       if (cell.some((c) => LOCKED_CODES.has(c))) return { ok: false, why: 'sobreposicao' };
     }
@@ -172,12 +189,18 @@ export function check(ctx: Ctx, p: PersonCtx, outs: Unit[], ins: Unit[]): Verdic
   if (p.prefs) {
     // Swapping a whole misto day for another is not a new double shift.
     const wholeDays = new Set(ins.filter((u) => u.family === 'MT').map((u) => u.day));
+    if (doubleDay) wholeDays.add(doubleDay);
     if (!p.prefs.doubles && appears(p.cells, cells, isDouble, wholeDays)) return { ok: false, why: 'duplo' };
     if (!p.prefs.nights && appears(p.cells, cells, isBackToBack)) return { ok: false, why: 'noites' };
     // Accepted doubles are not a concession: neither the extra misto nor the M→N gap counts.
     if (p.prefs.doubles) shortGaps -= s.morningNights - p.base.morningNights;
   }
-  if (s.mistos > p.base.mistos && !p.prefs?.doubles) relax.push('misto');
+  // The double she asked for is not a concession either.
+  const asked = doubleDay ? cells[doubleDay - 1] : undefined;
+  const before = doubleDay ? p.cells[doubleDay - 1] : undefined;
+  const askedMisto = asked && isMisto(asked) && !isMisto(before!) ? 1 : 0;
+  if (asked && !p.prefs?.doubles && isMorningNight(asked) && !isMorningNight(before!)) shortGaps--;
+  if (s.mistos - askedMisto > p.base.mistos && !p.prefs?.doubles) relax.push('misto');
   if (shortGaps > 0) relax.push('descanso');
   return { ok: true, relax, cells };
 }

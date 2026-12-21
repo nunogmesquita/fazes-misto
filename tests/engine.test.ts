@@ -5,7 +5,7 @@ import { parsePmt } from '../src/parse/pmt';
 import type { Schedule } from '../src/parse/types';
 import { normalise, unitsOf } from '../src/engine/model';
 import { buildCtx, check } from '../src/engine/rules';
-import { search } from '../src/engine/search';
+import { checkProposal, search } from '../src/engine/search';
 import { message, prettyName, shortName } from '../src/engine/text';
 
 const real = parsePmt(readFileSync(join(import.meta.dirname, 'fixtures/pmt-dez-2026.html'), 'utf8'));
@@ -270,5 +270,33 @@ describe('my preferences', () => {
     // B's night of day 2 runs straight into A's night of day 3.
     expect(take(false)).toMatchObject({ ok: false, why: 'noites' });
     expect(take(true).ok).toBe(true);
+  });
+});
+
+describe('quero another shift on a day she already works', () => {
+  const s = mini({
+    A: ['M', 'DC', 'T59', 'DC', 'DC', 'DC', 'DC'],
+    B: ['T59', 'M', 'DC', 'T59', 'DC', 'DC', 'DC'],
+    C: ['T59', 'DC', 'DC', 'M', 'DC', 'DC', 'DC'],
+  });
+
+  it('"Quero T" on her M day offers both keeping M+T and swapping the M for the T', () => {
+    for (const doubles of [false, true]) {
+      const c = buildCtx(s, { me: 0, prefs: { doubles, nights: false } });
+      const r = search(c, { kind: 'quero', me: 0, day: 1, family: 'T' });
+      const gives = (p: (typeof r.direta)[number]) => p.moves.find((m) => m.from === 0)?.unit;
+      // Ficar a dever: she does a colleague's T on top of her M.
+      expect(r.dever.length).toBeGreaterThan(0);
+      expect(checkProposal(c, r.dever[0], 0)).toMatchObject({ ok: true, relax: [] });
+      // Direta: her T of day 3 for their T of day 1 (joined), or her M for their T (swap).
+      expect(r.direta.some((p) => gives(p)?.family === 'T')).toBe(true);
+      expect(r.direta.some((p) => gives(p)?.family === 'M' && gives(p)?.day === 1)).toBe(true);
+    }
+  });
+
+  it('elsewhere the double-shift preference still applies', () => {
+    const c = buildCtx(s, { me: 0, prefs: { doubles: false, nights: false } });
+    const r = search(c, { kind: 'largar', me: 0, unit: c.people[0].units.find((u) => u.day === 3)! });
+    expect(r.direta.every((p) => p.moves.find((m) => m.to === 0)!.unit.day !== 1)).toBe(true);
   });
 });

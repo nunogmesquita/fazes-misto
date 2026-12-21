@@ -3,8 +3,8 @@ import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Schedule } from '../parse/types';
 import type { Unit } from '../engine/model';
-import { type Ctx, check } from '../engine/rules';
-import type { Proposal, Results as R } from '../engine/search';
+import type { Ctx } from '../engine/rules';
+import { checkProposal, type Proposal, type Results as R } from '../engine/search';
 import { article, dayShort, firstName, initials, message, shortName } from '../engine/text';
 import { cellSw, famSw } from './cells';
 import { PersonSchedule } from './PersonSchedule';
@@ -70,7 +70,7 @@ function BeforeAfter({ ctx, p, me }: { ctx: Ctx; p: Proposal; me: number }) {
   const days = [...new Set(p.moves.flatMap((m) => m.unit.parts.map((x) => x.day)))].sort((a, b) => a - b);
   const after = new Map(
     people.map((i) => {
-      const v = check(ctx, ctx.people[i], p.moves.filter((m) => m.from === i).map((m) => m.unit), p.moves.filter((m) => m.to === i).map((m) => m.unit));
+      const v = checkProposal(ctx, p, i);
       return [i, v.ok ? v.cells : ctx.people[i].cells];
     }),
   );

@@ -203,7 +203,19 @@ describe('the saved "Editar PMT" page', () => {
 
   it('reads comments and colours', () => {
     expect(ana.notes!.slice(0, 5)).toEqual(['Não mexer', 'Não T - apoio', 'M ou F', undefined, 'consulta']);
-    expect(ana.marks!.slice(0, 5)).toEqual(['fixo', undefined, undefined, 'reabilitacao', undefined]);
+    expect(ana.marks!.slice(0, 5)).toEqual([undefined, undefined, undefined, 'reabilitacao', undefined]);
+    expect(buildCtx(page).people[0].marks.slice(0, 5)).toEqual(['fixo', undefined, undefined, 'reabilitacao', undefined]);
+  });
+
+  it('lets the requester overrule her own comments, not the colours', () => {
+    const c = buildCtx(page, { me: 0 });
+    const me = c.people[0];
+    me.families.add('T').add('N');
+    expect(me.marks.slice(0, 5)).toEqual([undefined, undefined, undefined, 'reabilitacao', undefined]);
+    me.windows = null;
+    expect(check(c, me, [], [t(1)]).ok).toBe(true);
+    expect(check(c, me, [], [t(3)]).ok).toBe(true);
+    expect(me.notes[0]).toBe('Não mexer');
   });
 
   it('applies what the comments forbid', () => {

@@ -1,7 +1,7 @@
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type Ctx, check } from '../engine/rules';
-import type { Proposal } from '../engine/search';
+import type { Ctx } from '../engine/rules';
+import { checkProposal, type Proposal } from '../engine/search';
 import { initials, prettyName } from '../engine/text';
 import { Calendar } from './Calendar';
 
@@ -32,7 +32,7 @@ export function PersonSchedule({ ctx, p, me, start, onClose }: Props) {
   }, []);
 
   const person = ctx.people[who];
-  const v = check(ctx, person, p.moves.filter((m) => m.from === who).map((m) => m.unit), p.moves.filter((m) => m.to === who).map((m) => m.unit));
+  const v = checkProposal(ctx, p, who);
   const afterCells = v.ok ? v.cells : person.cells;
   const changed = new Set(afterCells.map((c, i) => (c.join(' ') !== person.cells[i].join(' ') ? i + 1 : 0)).filter(Boolean));
 

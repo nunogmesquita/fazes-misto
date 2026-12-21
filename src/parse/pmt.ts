@@ -251,7 +251,6 @@ function parsePage(doc: Document): Schedule {
       // A comment is flagged by the little corner image.
       if (/nota\.gif/i.test(cell.getAttribute('style') ?? '') && note.length) {
         notes[day - 1] = note.join(' · ');
-        if (/n[ãa]o mexer/i.test(note.join(' '))) marks[day - 1] ??= 'fixo';
       }
     }
 
